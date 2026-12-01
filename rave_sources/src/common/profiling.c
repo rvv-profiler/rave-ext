@@ -219,9 +219,9 @@ static int read_len(char **p) {
 
 /* s must be a NUL-terminated, writable buffer. Modified in place. */
 void demangle_cpp(char *mangled, char *demangled, int maxsize) {
-		if (mangled==NULL) return;
+		if (mangled==NULL || demangled==NULL || maxsize<=0) return;
     if (strncmp(mangled, "_Z", 2) != 0) { //No mangled
-    	memcpy(demangled, mangled, strlen(mangled)); 
+    	snprintf(demangled, maxsize, "%s", mangled);
 			return;
 		}
     char *p = mangled + 2;

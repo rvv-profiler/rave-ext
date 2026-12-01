@@ -97,12 +97,12 @@ char * get_vreg(thread_state_t * state, int reg, int vlB){
 	int idx = 0;
 
 	for (int nr = 0; nr<nregs; ++nr){
-	  qemu_plugin_reg_descriptor *desc = &g_array_index((GArray*)(state->regs), qemu_plugin_reg_descriptor, idx_vregs+reg);
-		GByteArray *buf = g_byte_array_new();
-		qemu_plugin_read_register(desc->handle, buf);
-		//Read until enough bytes read (idx<vlB) or overflowed register (i<vlmax)
-		for(int i=0; idx<vlB && i<(RAVE_VLMAX/8); ++i) values[idx++] = buf->data[i];
-	  g_byte_array_unref(buf);
+        qemu_plugin_reg_descriptor *desc = &g_array_index((GArray*)(state->regs), qemu_plugin_reg_descriptor, idx_vregs+reg+nr);
+        GByteArray *buf = g_byte_array_new();
+        qemu_plugin_read_register(desc->handle, buf);
+        //Read until enough bytes read (idx<vlB) or overflowed register (i<vlmax)
+        for(int i=0; idx<vlB && i<(RAVE_VLMAX/8); ++i) values[idx++] = buf->data[i];
+        g_byte_array_unref(buf);
 	}
 
 	return values; 
@@ -127,12 +127,13 @@ char contains_string(char * str, const char * find){
 }
 
 void rave_read_string(unsigned int cpu_index, uint64_t string_addr, uint64_t len, char * string, uint64_t maxlen){
+	if (maxlen == 0 || string == NULL) return;
 	//Read string from guest memory
 	#ifndef RVV_07
 	GByteArray *mem_buf = g_byte_array_new();
 	#endif
 	uint64_t i;
-	for(i=0; i<maxlen && i<len; ++i){
+	for(i=0; i<maxlen-1 && i<len; ++i){
 		#ifdef RVV_07
 		cpu_memory_rw_debug(qemu_get_cpu(cpu_index), string_addr + i, (uint8_t*)&string[i], 1, 0);
 		#else

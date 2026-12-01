@@ -781,7 +781,7 @@ static void accumulate_counters(thread_state_t * state, profile_t * loop_profile
             if(is_type_ext(instr->type_ext, MASK_EXT_BASE, TYPE_EXT_ARITH)){
                 if(is_type_ext(instr->type_ext, TYPE_EXT_MASKED, TYPE_EXT_MASKED)){
                     state->accum_counters.vmasked_instr[1][sew]++;
-                    char * mask = get_vreg(state,0,effective_vl);
+                    char * mask = get_vreg(state,0,effective_vl/8);
                     int elems = (int)(effective_vl / real_sew_bits);
                     if (elems > 0) {
                         int num_1s = count_1s(mask, elems);
@@ -883,7 +883,7 @@ static void accumulate_counters(thread_state_t * state, profile_t * loop_profile
             }else if (is_subtype(instr->type, T_MEMORY)){ // We'll be using type for memory counters.
                 if(is_type_ext(instr->type_ext, TYPE_EXT_MASKED, TYPE_EXT_MASKED)){
                     state->accum_counters.vmasked_instr[0][sew]++;
-                    char * mask = get_vreg(state,0,effective_vl);
+                    char * mask = get_vreg(state,0,effective_vl/8);
                     int lanes = (int)(effective_vl / real_sew_bits);
                     if (lanes > 0) {
                         int num_1s = count_1s(mask, lanes);

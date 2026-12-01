@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "RAVE Basic Block and CFG Schema",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Esquema del JSON de bloques basicos y grafo de flujo de control (CFG) generado por el tracker de QEMU en RAVE (bb_tracker.c) y consumido por visualizadores y herramientas de analisis.",
   "type": "object",
   "required": [
@@ -173,7 +173,7 @@
       "type": "array",
       "description": "Tupla compacta [asm, uf_id, dst, srcs]. IDs de registros: 0..31 (x0..x31), 32..63 (f0..f31), 64..95 (v0..v31).",
       "minItems": 4,
-      "maxItems": 4,
+      "maxItems": 5,
       "items": [
         {
           "type": "string",
@@ -202,6 +202,12 @@
             "maximum": 95
           },
           "description": "Lista de IDs numericos de registros origen leidos."
+        },
+        {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 100,
+        "description": "Densidad media de mascara activa (0..100%). Omitido en escalares; 100 si vm=1."
         }
       ]
     },

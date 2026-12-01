@@ -108,8 +108,9 @@ static void scalar_register_ids(const char *insn_disas, int *dst, int *src1, int
 	*dst = -1;
 	*src1 = -1;
 	*src2 = -1;
-    disas_copy = (char *)malloc(strlen(insn_disas) + 1);
-	my_strcpy(disas_copy, insn_disas);
+	if (insn_disas == NULL) return;
+	disas_copy = strdup(insn_disas);
+	if (disas_copy == NULL) return;
 
 	for (field = strtok_r(disas_copy, " ,\"()", &saveptr);
 		 field != NULL;
@@ -225,22 +226,22 @@ void vcpu_tb_trans(qemu_plugin_id_t id, struct qemu_plugin_tb *tb)
 	}
 	for (size_t i = 0; i < n; i++) {
 		insn = qemu_plugin_tb_get_insn(tb, i);
-		insn_disas = qemu_plugin_insn_disas(insn);
+		char *qemu_disas = qemu_plugin_insn_disas(insn);
+		insn_disas = qemu_disas;
 		uint64_t insn_vaddr = qemu_plugin_insn_vaddr(insn);
 		int is_vector=0;
 #ifdef RVV_07
 		char my_disas[64];
 		insn_opcode = *((uint32_t *)qemu_plugin_insn_data(insn));
-		if (contains_string(insn_disas,"ill")){ //illegal instruction (vector, if we are on 0.7) 
+		if (insn_disas && contains_string(insn_disas,"ill")){ //illegal instruction (vector, if we are on 0.7) 
 			int extra = sprintf(my_disas, "%08x ", insn_opcode);
 			MyDissasembler(&my_disas[extra], insn_opcode);
-			free(insn_disas);
 			insn_disas = my_disas;
 			is_vector=1;
 		}
 #else
 		qemu_plugin_insn_data(insn, &insn_opcode, sizeof(insn_opcode));
-		if (insn_disas[0] == 'v') is_vector=1;
+		if (insn_disas && insn_disas[0] == 'v') is_vector=1;
 #endif		
 		if (is_vector){
             vector_count++;
@@ -327,6 +328,7 @@ void vcpu_tb_trans(qemu_plugin_id_t id, struct qemu_plugin_tb *tb)
 			//printf("%d/%ld → %s\n",i,n,insn_disas);
 			rolling_scalar_block(insn_opcode, insn_vaddr, scalar_block_data);
 		}
+		free(qemu_disas);
 	}
 
     if (TRACE_BB) {

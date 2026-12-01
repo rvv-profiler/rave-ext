@@ -197,12 +197,27 @@ void dfs_free_recursive(region_node_t* curr){
 		free(child);
 		child = next; 
 	}
+	free(curr->region.name);
+	curr->region.name = NULL;
 }
 
 
 void free_regions(void){
 	//Traverse tree
-	dfs_free_recursive(track_regions.first_region);
+	region_node_t * root = track_regions.first_region;
+	while (root != NULL){
+		region_node_t * next = root->next_sibling;
+		dfs_free_recursive(root);
+		free(root);
+		root = next;
+	}
+	track_regions.first_region = NULL;
+
+	while (track_regions.stack_top != NULL){
+		region_stack_t * prev = track_regions.stack_top->prev;
+		free(track_regions.stack_top);
+		track_regions.stack_top = prev;
+	}
 
 	region_unique_list_t * uniq = first_unique_region;
 	while (uniq != NULL){
@@ -210,6 +225,8 @@ void free_regions(void){
 		free(uniq);
 		uniq = tmp;
 	}
+	first_unique_region = NULL;
+	last_unique_region = NULL;
 }
 
 void ini_other_child(region_t *other_child, region_node_t *curr, int accumulate){

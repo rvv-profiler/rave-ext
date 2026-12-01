@@ -143,14 +143,34 @@ void bb_tracker_on_tb_exec(unsigned int vcpu_index, tb_data_t *tb_data) {
     }
 }
 
+static void free_tb_data_once(tb_data_t *tb, GHashTable *freed_tbs) {
+    if (!tb || g_hash_table_contains(freed_tbs, tb)) {
+        return;
+    }
+    g_hash_table_add(freed_tbs, tb);
+    if (tb->insns) {
+        for (uint32_t k = 0; k < tb->n; ++k) {
+            free(tb->insns[k].asm_str);
+        }
+        free(tb->insns);
+    }
+    free(tb);
+}
+
 void bb_tracker_cleanup(void) {
     const char *out_path = (BB_JSON_NAME != NULL) ? BB_JSON_NAME : "rave_bb.json";
     bb_tracker_dump_json(out_path);
+
+    GHashTable *freed_tbs = g_hash_table_new(g_direct_hash, g_direct_equal);
 
     if (g_bb_nodes) {
         for(size_t i = 0; i < g_bb_nodes->len; ++i) {
             bb_node_t *node = (bb_node_t *)g_ptr_array_index(g_bb_nodes, i);
             if (node->tb_blocks) {
+                for (guint j = 0; j < node->tb_blocks->len; ++j) {
+                    tb_data_t *tb = (tb_data_t *)g_ptr_array_index(node->tb_blocks, j);
+                    free_tb_data_once(tb, freed_tbs);
+                }
                 g_ptr_array_free(node->tb_blocks, true);
             }
             free(node);
@@ -180,12 +200,17 @@ void bb_tracker_cleanup(void) {
     if (g_vcpu_states) {
         for (size_t v = 0; v < g_max_vcpus; ++v) {
             if (g_vcpu_states[v].cur_blocks) {
+                for (guint j = 0; j < g_vcpu_states[v].cur_blocks->len; ++j) {
+                    tb_data_t *tb = (tb_data_t *)g_ptr_array_index(g_vcpu_states[v].cur_blocks, j);
+                    free_tb_data_once(tb, freed_tbs);
+                }
                 g_ptr_array_free(g_vcpu_states[v].cur_blocks, true);
             }
         }
         free(g_vcpu_states);
         g_vcpu_states = NULL;
     }
+    g_hash_table_destroy(freed_tbs);
 }
 
 void bb_tracker_dump_json(const char *filepath) {

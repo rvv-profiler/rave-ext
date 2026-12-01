@@ -124,7 +124,7 @@ void rave_exit()
 			int * N_THREADS_all = (int *)malloc(sizeof(int)*mpi_size);
 			N_THREADS_all[0] = N_THREADS;
 			for(int i=1; i<mpi_size; ++i){
-				char * rank_comm_file = malloc(snprintf(NULL, 0, "%s-%d.com", filename,i));
+				char * rank_comm_file = malloc(snprintf(NULL, 0, "%s-%d.com", filename, i) + 1);
 				sprintf(rank_comm_file, "%s-%d.com", filename,i);
 
 				FD_COMM = fopen(rank_comm_file, "r");
@@ -190,10 +190,10 @@ void rave_exit()
 
 					char * rank_file;
 					if (mpi_size==1){
-						rank_file = malloc(snprintf(NULL, 0, "%s.prv", filename));
+						rank_file = malloc(snprintf(NULL, 0, "%s.prv", filename) + 1);
 						sprintf(rank_file, "%s.prv", filename);
 					}else{
-						rank_file = malloc(snprintf(NULL, 0, "%s-%d.prv", filename, i));
+						rank_file = malloc(snprintf(NULL, 0, "%s-%d.prv", filename, i) + 1);
 						sprintf(rank_file, "%s-%d.prv", filename, i);
 					}
 
@@ -222,9 +222,10 @@ void rave_exit()
 				}
 				fclose(FD_NEWPRV);
 
-				char * main_file = malloc(snprintf(NULL, 0, "%s.prv", filename));
+				char * main_file = malloc(snprintf(NULL, 0, "%s.prv", filename) + 1);
 				sprintf(main_file, "%s.prv", filename);
 				rename(namebuff, main_file);
+				free(main_file);
 			}
 		}
 		free(filename);
@@ -390,10 +391,11 @@ void rave_init(int argc, char **argv){
 					mpi_rank=atoi(rank);
 					int l_rank = strlen(rank);
 					int l_filename = strlen(&argv[i][j+1]);
-					char * csv_filename = malloc(l_filename+l_rank+1);
+					char * csv_filename = malloc(l_filename+l_rank+2);
 					strcpy(csv_filename, &argv[i][j+1]);
 					sprintf(&csv_filename[l_filename],"-%s",rank);
 					FD_CSV = fopen(csv_filename, "w+");
+					free(csv_filename);
 				}else{
 					FD_CSV = fopen(&argv[i][j+1], "w+");
 				}
