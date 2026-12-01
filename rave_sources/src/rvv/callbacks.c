@@ -1096,10 +1096,30 @@ void insn_exec(thread_state_t * state, instr_data * instr){
 #endif
 		}
 	}else if (is_type(instr->type, T_VSETVL)){
+		typedef struct {
+			uint64_t avl;
+			uint64_t vlmax;
+			uint64_t vl_set;
+			uint32_t counter;
+		} vset_info_t;
+
 		int src1 = (instr->instr32>>15)&0x1F;
-        bool is_vsetivli = (((instr->instr32 >> 30) & 0x03) == 0x03);
+		bool is_vsetivli = (((instr->instr32 >> 30) & 0x03) == 0x03);
+		bool is_vsetvl   = (((instr->instr32 >> 30) & 0x03) == 0x02);
 		bool is_vtype_only = (!is_vsetivli && instr->src1_d == 0 && instr->dst_d == 0);
-        double rvl_bytes = 0;
+
+		uint64_t new_vtype = is_vsetivli ? ((instr->instr32 >> 20) & 0x3FF) :
+		                     is_vsetvl ? (uint64_t)get_xreg(state, (instr->instr32 >> 20) & 0x1F) :
+		                                   ((instr->instr32 >> 20) & 0x7FF);
+#ifdef RVV_07
+		sew = (new_vtype >> 2) & 0x7;
+		lmul = new_vtype & 0x3;
+#else
+		sew = (new_vtype >> 3) & 0x7;
+		lmul = new_vtype & 0x7;
+#endif
+		double lmul_real = lmul < 4 ? (double)(1 << lmul) : (lmul > 4 ? 1.0 / (double)(1 << (8 - lmul)) : 0);
+		uint64_t new_vlmax = (lmul_real > 0) ? (uint64_t)((RAVE_VLMAX * lmul_real) / (double)(8ULL << sew)) : 0;
 
 		if (is_vsetivli){ // vsetivli
 			rvl = (uint64_t)src1;
@@ -1107,59 +1127,62 @@ void insn_exec(thread_state_t * state, instr_data * instr){
 			rvl = (uint64_t)get_xreg(state,src1); 
 		}
 
-        rvl_bytes = rvl * (1ULL << sew); // As is int bytes.
-        if(!is_vtype_only && rvl != UINT64_MAX) state->accum_counters.rvl_accumulated_b += rvl_bytes;
+		uint64_t new_vl = (rvl == UINT64_MAX) ? new_vlmax : ((rvl <= new_vlmax) ? rvl : new_vlmax);
+		double rvl_bytes = rvl * (1ULL << sew); // As is int bytes.
+		if(!is_vtype_only && rvl != UINT64_MAX) state->accum_counters.rvl_accumulated_b += rvl_bytes;
 
-        gpointer key = (gpointer)(uintptr_t)instr->PC;
-        gpointer raw_val;
+		gpointer key = (gpointer)(uintptr_t)instr->PC;
 
-        /** The porpouse of this is to know which is the AVL needed for a given problem, thus, we 
-         * would like to avoid counting the cases in which there is not actual AVL. 
-         * We assume that if rvl is UINT64_MAX, rs1 held -1 (requesting VLMAX).*/
-        if(rvl > 0 && rvl != UINT64_MAX){
+		/** The porpouse of this is to know which is the AVL needed for a given problem, thus, we 
+		 * would like to avoid counting the cases in which there is not actual AVL. 
+		 * We assume that if rvl is UINT64_MAX, rs1 held -1 (requesting VLMAX).*/
+		if(rvl > 0 && rvl != UINT64_MAX){
+			vset_info_t *info = (vset_info_t *)g_hash_table_lookup(state->g_vset_instr, key);
+			bool is_continuation = (info != NULL) && (info->vlmax > 0) && (info->avl > info->vlmax) 
+                    && (rvl == (info->avl - info->vl_set));
 
-            uint64_t avl_anterior = 0;
-            uint8_t counter = 0;
-            if (g_hash_table_lookup_extended(state->g_vset_instr, key, NULL, &raw_val)) {
-                // La clave YA existía
-                uint64_t unpacked = (uint64_t)(uintptr_t)raw_val;
-                avl_anterior = unpacked >> 3;
-                counter = unpacked & 0x7ULL;
-            }
+			uint32_t counter = 0;
+			if (!is_continuation) {
+				state->accum_counters.avl_accumulated_b += rvl_bytes; 
+				state->accum_counters.avl_instr++;
+				counter = 0; // We are in a new loop invocation.
+			} else {
+				counter = info->counter;
+			}
 
-            if(avl_anterior <= rvl) {
-                state->accum_counters.avl_accumulated_b += rvl_bytes; 
-                state->accum_counters.avl_instr++;
-                counter = 0; // We are in a new loop invocation.
-            } 
+			// Update VLEN bins (VLEN_iter[6])
+			if (new_vl > 0 && lmul_real > 0) {
+				for(int i = 0; i < 6; i++) {
+					if(RAVE_VLMAX > VLEN_BINS[i]) {
+						double active_bits = ((double)new_vl * (8ULL << sew)) / lmul_real;
+						state->accum_counters.VLEN_iter[i] += ceil(active_bits / VLEN_BINS[i]);
+						continue;
+					}
 
-            // Update VLEN bins (VLEN_iter[6])
-            double lmul_real = lmul < 4 ? (double)(1 << lmul) : (lmul > 4 ? 1.0 / (double)(1 << (8 - lmul)) : 0); // Convert LMUL to real LMUL (1,2,4,8)
-            if (vl > 0 && lmul_real > 0) {
-                for(int i = 0; i < 6; i++) {
-                    if(RAVE_VLMAX > VLEN_BINS[i]) {
-                        double active_bits = ((double)vl * (8ULL << sew)) / lmul_real;
-                        state->accum_counters.VLEN_iter[i] += ceil(active_bits / VLEN_BINS[i]);
-                        continue;
-                    }
+					if(((counter * RAVE_VLMAX) % VLEN_BINS[i]) == 0) {
+						state->accum_counters.VLEN_iter[i] += 1.0;
+					}
+				}
+			}
 
-                    if(((counter * RAVE_VLMAX) % VLEN_BINS[i]) == 0) {
-                        state->accum_counters.VLEN_iter[i] += 1.0;
-                    }
-                }
-            }
-            
-            uint64_t avl_to_pack = (rvl > (UINT64_MAX >> 3)) ? (UINT64_MAX >> 3) : rvl; // We'll be losing the 3 LSBs, but that's ok, as it will not happend in practice.
-			uint64_t packed = (avl_to_pack << 3) | ((counter+1) & 0x7ULL);
-            g_hash_table_insert(state->g_vset_instr, key, (gpointer)(uintptr_t)packed);
+			if (info == NULL) {
+				info = (vset_info_t *)malloc(sizeof(vset_info_t));
+				g_hash_table_insert(state->g_vset_instr, key, info);
+			}
+			if (info != NULL) {
+				info->avl = rvl;
+				info->vlmax = new_vlmax;
+				info->vl_set = new_vl;
+				info->counter = counter + 1;
+			}
 
-        } else if(!is_vtype_only){
-            if(vl > 0) {
-                for(int i = 0; i < 6; i++) {
-                    state->accum_counters.VLEN_iter[i]++;
-                }
-            }
-        }
+		} else if(!is_vtype_only){
+			if(new_vl > 0) {
+				for(int i = 0; i < 6; i++) {
+					state->accum_counters.VLEN_iter[i]++;
+				}
+			}
+		}
 	}
 
     // Dependencies tracking
