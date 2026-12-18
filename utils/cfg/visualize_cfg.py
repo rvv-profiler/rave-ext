@@ -5,13 +5,10 @@ visualize_cfg.py
 Visualizador Web Interactivo para el Grafo de Control (CFG / Bloques Básicos y Aristas) de RAVE.
 Permite inspeccionar:
 - Grafo dirigido jerárquico de Bloques Básicos (nodos) y Transiciones (aristas con frecuencias).
-- Al hacer clic en cualquier bloque básico, visualiza el código ensamblador que representa,
-  cruzándolo con la traza de instrucciones (rave_inst_trace.jsonl).
-- Soporta cargar la traza por línea de comandos (--trace <fichero.jsonl>) o directamente
-  arrastrándola / seleccionándola en la interfaz web.
+- Al hacer clic en cualquier bloque básico, visualiza el código ensamblador que representa desde el bb.json.
 
 Uso:
-    python3 visualize_cfg.py [fichero_bb.json] [--trace rave_inst_trace.jsonl] [--port 8080]
+    python3 visualize_cfg.py <fichero_bb.json> [--port 8080] [--no-browser]
 """
 
 import sys
@@ -32,17 +29,17 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     <script type="text/javascript" src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script>
     <style>
         :root {
-            --bg-color: #0f172a;
-            --surface-color: #1e293b;
-            --surface-hover: #334155;
-            --border-color: #475569;
-            --text-main: #f8fafc;
-            --text-muted: #94a3b8;
-            --accent-blue: #38bdf8;
-            --accent-green: #4ade80;
-            --accent-amber: #fbbf24;
-            --accent-rose: #f43f5e;
-            --accent-purple: #c084fc;
+            --bg-color: #111317;
+            --surface-color: #171a20;
+            --surface-hover: #22262f;
+            --border-color: #2b313c;
+            --text-main: #e5e7eb;
+            --text-muted: #8b93a1;
+            --accent-blue: #93c5fd;
+            --accent-green: #6ee7b7;
+            --accent-amber: #d6a85a;
+            --accent-rose: #e06c75;
+            --accent-purple: #b4a7d6;
         }
 
         * {
@@ -74,15 +71,14 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         #header {
             padding: 14px 18px;
             border-bottom: 1px solid var(--border-color);
-            background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+            background-color: var(--surface-color);
         }
 
         #header h1 {
-            font-size: 1.15rem;
-            color: var(--accent-blue);
-            display: flex;
-            align-items: center;
-            gap: 8px;
+            font-size: 1.05rem;
+            font-weight: 600;
+            color: var(--text-main);
+            letter-spacing: 0.01em;
         }
 
         #header p {
@@ -157,7 +153,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         #summary-stats {
             padding: 10px 18px;
             display: grid;
-            grid-template-columns: 1fr 1fr 1fr;
+            grid-template-columns: 1fr 1fr;
             gap: 8px;
             border-bottom: 1px solid var(--border-color);
             font-size: 0.8rem;
@@ -376,30 +372,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     <!-- Panel Lateral Izquierdo -->
     <div id="sidebar">
         <div id="header">
-            <h1><span>⚡</span> RAVE CFG & Code Inspector</h1>
+            <h1>RAVE CFG &amp; Code Inspector</h1>
             <p id="sub-title">Cargando datos del profiler...</p>
-        </div>
-
-        <div id="controls">
-            <div class="upload-row">
-                <label class="file-upload-btn" for="bb-file-input">📂 Grafo (BB JSON)</label>
-                <input type="file" id="bb-file-input" accept=".json">
-
-                <label class="file-upload-btn" for="trace-file-input" style="background-color: #0f766e;">📜 Traza (.jsonl)</label>
-                <input type="file" id="trace-file-input" accept=".jsonl,.json">
-            </div>
-
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 4px;">
-                <span style="font-size: 0.75rem; color: var(--text-muted);">Disposición:</span>
-                <div style="display: flex; gap: 4px;">
-                    <button id="btn-hierarchical" class="btn active" onclick="setLayout(true)">Jerárquico</button>
-                    <button id="btn-physics" class="btn" onclick="setLayout(false)">Física</button>
-                    <button class="btn" onclick="network.fit({animation: true})">🎯 Centrar</button>
-                </div>
-            </div>
-            <div id="trace-status" style="font-size: 0.72rem; color: var(--accent-amber); margin-top: 2px;">
-                Cargando traza de instrucciones...
-            </div>
         </div>
 
         <div id="summary-stats">
@@ -412,6 +386,10 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
                 <div id="stat-total-edges" class="val">-</div>
             </div>
             <div class="stat-card">
+                <div class="lbl">BBs Ejecutados</div>
+                <div id="stat-total-execs" class="val">-</div>
+            </div>
+            <div class="stat-card">
                 <div class="lbl">% Vectorial</div>
                 <div id="stat-vec-ratio" class="val" style="color: var(--accent-green);">-</div>
             </div>
@@ -419,8 +397,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
         <!-- Pestañas: Código Ensamblador vs Métricas -->
         <div class="tab-bar">
-            <button id="tab-code-btn" class="tab-btn active" onclick="switchTab('code')">💻 Código Ensamblador</button>
-            <button id="tab-metrics-btn" class="tab-btn" onclick="switchTab('metrics')">📊 Métricas del Bloque</button>
+            <button id="tab-code-btn" class="tab-btn active" onclick="switchTab('code')">Código Ensamblador</button>
+            <button id="tab-metrics-btn" class="tab-btn" onclick="switchTab('metrics')">Métricas del Bloque</button>
         </div>
 
         <div id="pane-container">
@@ -428,7 +406,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             <div id="tab-code" class="tab-content active">
                 <div id="code-content">
                     <p style="color: var(--text-muted); font-size: 0.85rem; text-align: center; margin-top: 40px;">
-                        👉 <b>Haz clic en cualquier bloque básico del grafo</b> para desplegar el código ensamblador que lo compone.
+                        Haz clic en cualquier bloque básico del grafo para desplegar el código ensamblador que lo compone.
                     </p>
                 </div>
             </div>
@@ -453,22 +431,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     <script>
         // Datos iniciales inyectados desde Python
         let cfgData = __INITIAL_DATA__;
-        let traceByPc = __TRACE_DATA__; // { pc_int: { pc, asm, op, binary, vl, sew, lmul, deps } }
         let network = null;
-        let isHierarchical = true;
         let selectedNode = null;
-
-        function updateTraceStatus() {
-            const count = Object.keys(traceByPc).length;
-            const el = document.getElementById('trace-status');
-            if (count > 0) {
-                el.innerText = `✓ Traza activa: ${count.toLocaleString()} instrucciones indexadas por PC`;
-                el.style.color = "var(--accent-green)";
-            } else {
-                el.innerText = "ℹ Sin traza dinámica cargada. Usando desensamblado estático de bb.json si está disponible.";
-                el.style.color = "var(--text-muted)";
-            }
-        }
 
         function switchTab(tabName) {
             document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
@@ -491,6 +455,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
             let totalDynInsns = 0;
             let totalDynVec = 0;
+            let totalExecs = 0;
             let maxExec = 1;
 
             nodes.forEach(n => {
@@ -499,14 +464,16 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
                 const exec = n.metrics ? n.metrics.execution_count : (n.exec_count || 1);
                 totalDynInsns += (total * exec);
                 totalDynVec += (vec * exec);
+                totalExecs += exec;
                 if (exec > maxExec) maxExec = exec;
             });
 
             document.getElementById('stat-total-bbs').innerText = nodes.length;
             document.getElementById('stat-total-edges').innerText = edges.length;
+            document.getElementById('stat-total-execs').innerText = totalExecs.toLocaleString();
             const globalVecPct = totalDynInsns > 0 ? ((totalDynVec / totalDynInsns) * 100).toFixed(1) : "0.0";
             document.getElementById('stat-vec-ratio').innerText = globalVecPct + "%";
-            document.getElementById('sub-title').innerText = `${nodes.length} bloques | ${edges.length} aristas`;
+            document.getElementById('sub-title').innerText = `${nodes.length} bloques | ${edges.length} aristas | ${totalExecs.toLocaleString()} ejecuciones`;
 
             // Preparar Nodos Vis.js
             const visNodes = nodes.map(n => {
@@ -520,17 +487,17 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
                 const endPc = n.pc ? n.pc.end : (n.end_pc || "");
 
                 // Coloreado según densidad vectorial
-                let bg = "#1e3a8a"; // Escalar
-                let border = "#3b82f6";
+                let bg = "#1c212b"; // Escalar
+                let border = "#3a4352";
                 if (ratio > 0.5) {
-                    bg = "#14532d"; // Vectorial
-                    border = "#22c55e";
+                    bg = "#173829"; // Vectorial
+                    border = "#34a86e";
                 } else if (ratio > 0) {
-                    bg = "#713f12"; // Mezcla
-                    border = "#eab308";
+                    bg = "#2b2517"; // Mezcla
+                    border = "#a6823c";
                 }
 
-                if (dynShare >= 5.0) border = "#f43f5e"; // Hotspot
+                if (dynShare >= 5.0) border = "#c95c68"; // Hotspot
 
                 const label = `BB #${n.id}\n[${startPc.slice(-6)}..${endPc.slice(-6)}]\n${total} ins (${vec}v)\n${exec.toLocaleString()}x`;
 
@@ -542,10 +509,10 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
                     color: {
                         background: bg,
                         border: border,
-                        highlight: { background: '#0284c7', border: '#38bdf8' }
+                        highlight: { background: '#273142', border: '#93c5fd' }
                     },
-                    font: { color: '#f8fafc', face: 'monospace', size: 11, bold: true },
-                    borderWidth: dynShare >= 5.0 ? 3 : 1.5,
+                    font: { color: '#e5e7eb', face: 'monospace', size: 11, bold: false },
+                    borderWidth: dynShare >= 5.0 ? 3 : (ratio > 0 ? 2 : 1.5),
                     title: `BB #${n.id}: ${startPc} - ${endPc}`,
                     rawNode: n,
                     dynShare: dynShare
@@ -566,10 +533,10 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
                     to: e.dst,
                     arrows: 'to',
                     width: width,
-                    color: { color: isHeavy ? '#f43f5e' : '#64748b', highlight: '#38bdf8' },
+                    color: { color: isHeavy ? '#c95c68' : '#4b5563', highlight: '#93c5fd' },
                     label: e.count > 1 ? `${e.count.toLocaleString()}x` : '',
                     font: { color: '#94a3b8', size: 9, align: 'middle', background: 'rgba(15, 23, 42, 0.7)' },
-                    smooth: { type: 'cubicBezier', forceDirection: isHierarchical ? 'vertical' : 'none', roundness: 0.3 },
+                    smooth: { type: 'cubicBezier', forceDirection: 'vertical', roundness: 0.3 },
                     rawEdge: e
                 };
             });
@@ -581,17 +548,16 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
             const options = {
                 layout: {
-                    hierarchical: isHierarchical ? {
+                    hierarchical: {
                         direction: 'UD',
                         sortMethod: 'directed',
                         levelSeparation: 110,
                         nodeSpacing: 160,
                         treeSpacing: 180
-                    } : false
+                    }
                 },
                 physics: {
-                    enabled: !isHierarchical,
-                    barnesHut: { gravitationalConstant: -3000, springLength: 120, springConstant: 0.04 }
+                    enabled: false
                 },
                 interaction: { hover: true, keyboard: true }
             };
@@ -624,77 +590,17 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         function renderNodeCode(n) {
             const startStr = n.pc ? n.pc.start : (n.start_pc || "0");
             const endStr = n.pc ? n.pc.end : (n.end_pc || "0");
-            const startInt = parseInt(startStr, 16);
-            const endInt = parseInt(endStr, 16);
-
-            const minPc = Math.min(startInt, endInt);
-            const maxPc = Math.max(startInt, endInt);
-
-            // Filtrar instrucciones de la traza dentro del rango del bloque
-            let matchedInsts = [];
-            for (let [pcKey, inst] of Object.entries(traceByPc)) {
-                const p = parseInt(pcKey, 10);
-                if (p >= minPc && p <= maxPc) {
-                    matchedInsts.push({ pcInt: p, ...inst });
-                }
-            }
-
-            matchedInsts.sort((a, b) => a.pcInt - b.pcInt);
 
             let html = `
                 <div class="detail-box">
                     <h3>Bloque Básico #${n.id} <span style="font-size: 0.75rem; color: var(--text-muted); font-family: monospace;">${startStr} .. ${endStr}</span></h3>
                     <div style="font-size: 0.78rem; color: var(--text-muted); margin-bottom: 6px;">
-                        Instrucciones en el bloque: <b>${n.metrics ? n.metrics.instructions.total : n.num_insns}</b> |
-                        Coincidencias en traza: <b style="color: var(--accent-green);">${matchedInsts.length}</b>
+                        Instrucciones en el bloque: <b>${n.metrics ? n.metrics.instructions.total : n.num_insns}</b>
                     </div>
                 </div>
             `;
 
-            if (matchedInsts.length > 0) {
-                html += `
-                    <div class="code-viewer">
-                        <div class="code-header">
-                            <span>DIRECCIÓN | BINARIO | ENSAMBLADOR</span>
-                            <span>PARÁMETROS RVV</span>
-                        </div>
-                        <table class="code-table">
-                `;
-
-                matchedInsts.forEach(inst => {
-                    const isVec = (inst.op && inst.op.startsWith('v')) || (inst.asm && inst.asm.trim().startsWith('v'));
-                    const mnemClass = isVec ? "asm-mnemonic vec" : "asm-mnemonic";
-
-                    // Formatear el mnemónico y operandos
-                    let asmText = inst.asm || inst.op || "";
-                    let mnem = "";
-                    let rest = "";
-                    const parts = asmText.trim().split(/\s+/);
-                    if (parts.length > 0) {
-                        mnem = parts[0];
-                        rest = asmText.slice(asmText.indexOf(mnem) + mnem.length);
-                    }
-
-                    let badges = "";
-                    if (inst.vl !== undefined && inst.vl !== null) badges += `<span class="badge badge-vec">vl:${inst.vl}</span>`;
-                    if (inst.sew) badges += `<span class="badge">sew:${inst.sew}</span>`;
-                    if (inst.lmul) badges += `<span class="badge">lmul:${inst.lmul}</span>`;
-
-                    html += `
-                        <tr class="code-row ${isVec ? 'vector-row' : ''}">
-                            <td class="code-cell pc-cell">${inst.pc}</td>
-                            <td class="code-cell bin-cell">${inst.binary ? inst.binary.replace('0x','') : ''}</td>
-                            <td class="code-cell asm-cell"><span class="${mnemClass}">${mnem}</span> <span style="color: #cbd5e1;">${rest}</span></td>
-                            <td class="code-cell badge-cell">${badges}</td>
-                        </tr>
-                    `;
-                });
-
-                html += `
-                        </table>
-                    </div>
-                `;
-            } else if (n.instructions && n.instructions.length > 0) {
+            if (n.instructions && n.instructions.length > 0) {
                 const ufLabels = ["scalar", "v_cfg", "v_mem", "v_alu", "v_fpu", "v_fused", "v_perm"];
                 const formatReg = (r) => {
                     if (r < 0) return "";
@@ -768,8 +674,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             } else {
                 html += `
                     <div style="background: rgba(15, 23, 42, 0.6); padding: 20px; border-radius: 8px; border: 1px dashed var(--border-color); text-align: center; font-size: 0.8rem; color: var(--text-muted); margin-top: 10px;">
-                        <p style="margin-bottom: 6px;">⚠ No se encontraron instrucciones en este rango [${startStr} - ${endStr}] dentro de la traza cargada.</p>
-                        <p style="font-size: 0.72rem;">Asegúrate de que <code>rave_inst_trace.jsonl</code> corresponde a la misma ejecución del benchmark o carga la traza con el botón superior.</p>
+                        <p>Este bloque básico no contiene instrucciones detalladas en el <code>bb.json</code>.</p>
                     </div>
                 `;
             }
@@ -822,50 +727,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             initGraph(cfgData);
         }
 
-        // Cargar otro BB JSON
-        document.getElementById('bb-file-input').addEventListener('change', function (e) {
-            const file = e.target.files[0];
-            if (!file) return;
-            const reader = new FileReader();
-            reader.onload = function (event) {
-                try {
-                    initGraph(JSON.parse(event.target.result));
-                } catch (err) {
-                    alert("Error en el formato JSON: " + err.message);
-                }
-            };
-            reader.readAsText(file);
-        });
-
-        // Cargar traza de instrucciones (.jsonl)
-        document.getElementById('trace-file-input').addEventListener('change', function (e) {
-            const file = e.target.files[0];
-            if (!file) return;
-            const reader = new FileReader();
-            reader.onload = function (event) {
-                const lines = event.target.result.split('\n');
-                let count = 0;
-                traceByPc = {};
-                lines.forEach(line => {
-                    line = line.trim();
-                    if (!line) return;
-                    try {
-                        const rec = JSON.parse(line);
-                        if (rec.record_type === "inst" && rec.pc) {
-                            const pcInt = parseInt(rec.pc, 16);
-                            traceByPc[pcInt] = rec;
-                            count++;
-                        }
-                    } catch (e) {}
-                });
-                updateTraceStatus();
-                if (selectedNode) renderNodeCode(selectedNode.rawNode);
-            };
-            reader.readAsText(file);
-        });
-
         window.addEventListener('load', () => {
-            updateTraceStatus();
             initGraph(cfgData);
         });
     </script>
@@ -874,48 +736,9 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 """
 
 
-def load_inst_trace(trace_path):
-    """Carga y parsea el archivo JSON Lines de la traza de instrucciones."""
-    trace_by_pc = {}
-    if not os.path.isfile(trace_path):
-        return trace_by_pc
-
-    print(f"[INFO] Leyendo traza de instrucciones desde '{trace_path}'...")
-    try:
-        with open(trace_path, "r", encoding="utf-8") as f:
-            for line in f:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    record = json.loads(line)
-                    if record.get("record_type") == "inst" and "pc" in record:
-                        pc_str = record["pc"]
-                        pc_int = int(pc_str, 16)
-                        if pc_int not in trace_by_pc:
-                            trace_by_pc[pc_int] = {
-                                "pc": pc_str,
-                                "asm": record.get("asm", record.get("op", "")),
-                                "op": record.get("op", ""),
-                                "binary": record.get("binary", ""),
-                                "vl": record.get("vl", None),
-                                "sew": record.get("sew", None),
-                                "lmul": record.get("lmul", None),
-                                "deps": record.get("deps", [])
-                            }
-                except json.JSONDecodeError:
-                    continue
-        print(f"[OK] Traza cargada: {len(trace_by_pc)} direcciones de instrucción únicas indexadas.")
-    except Exception as e:
-        print(f"[AVISO] Error al leer la traza '{trace_path}': {e}")
-
-    return trace_by_pc
-
-
 class CFGServer(SimpleHTTPRequestHandler):
-    def __init__(self, *args, json_data=None, trace_data=None, **kwargs):
+    def __init__(self, *args, json_data=None, **kwargs):
         self.json_data = json_data
-        self.trace_data = trace_data
         super().__init__(*args, **kwargs)
 
     def do_GET(self):
@@ -925,8 +748,7 @@ class CFGServer(SimpleHTTPRequestHandler):
             self.send_header("Content-type", "text/html; charset=utf-8")
             self.end_headers()
             data_str = json.dumps(self.json_data if self.json_data else {"nodes": [], "edges": []})
-            trace_str = json.dumps(self.trace_data if self.trace_data else {})
-            html_content = HTML_TEMPLATE.replace("__INITIAL_DATA__", data_str).replace("__TRACE_DATA__", trace_str)
+            html_content = HTML_TEMPLATE.replace("__INITIAL_DATA__", data_str)
             self.wfile.write(html_content.encode("utf-8"))
         else:
             self.send_error(404, "Recurso no encontrado")
@@ -937,38 +759,23 @@ class CFGServer(SimpleHTTPRequestHandler):
 
 def main():
     parser = argparse.ArgumentParser(description="Visualizador Web de CFG y Código Ensamblador de RAVE")
-    parser.add_argument("json_file", nargs="?", default="rave_bb.json", help="Ruta al JSON de bloques básicos (por defecto: rave_bb.json)")
-    parser.add_argument("--trace", "-t", default=None, help="Ruta a la traza rave_inst_trace.jsonl")
+    parser.add_argument("json_file", help="Ruta al JSON de bloques básicos (bb.json)")
     parser.add_argument("--port", type=int, default=8080, help="Puerto del servidor local (por defecto: 8080)")
     parser.add_argument("--no-browser", action="store_true", help="No abrir automáticamente el navegador")
 
     args = parser.parse_args()
 
-    # Cargar datos de bloques básicos
-    cfg_data = {"nodes": [], "edges": []}
-    if os.path.isfile(args.json_file):
-        try:
-            with open(args.json_file, "r", encoding="utf-8") as f:
-                cfg_data = json.load(f)
-            print(f"[OK] Archivo '{args.json_file}' cargado ({len(cfg_data.get('nodes', []))} nodos, {len(cfg_data.get('edges', []))} aristas).")
-        except Exception as e:
-            print(f"[AVISO] No se pudo leer '{args.json_file}': {e}")
-    else:
-        print(f"[INFO] '{args.json_file}' no encontrado aún. Puedes cargarlo desde la interfaz web.")
+    if not os.path.isfile(args.json_file):
+        print(f"Error: No se encontró el archivo '{args.json_file}'.", file=sys.stderr)
+        sys.exit(1)
 
-    # Localizar y cargar traza de instrucciones
-    trace_path = args.trace
-    if not trace_path:
-        for candidate in ["rave_inst_trace.jsonl", "../rave_inst_trace.jsonl"]:
-            if os.path.isfile(candidate):
-                trace_path = candidate
-                break
-
-    trace_data = load_inst_trace(trace_path) if trace_path else {}
+    with open(args.json_file, "r", encoding="utf-8") as f:
+        cfg_data = json.load(f)
+    print(f"[OK] Archivo '{args.json_file}' cargado ({len(cfg_data.get('nodes', []))} nodos, {len(cfg_data.get('edges', []))} aristas).")
 
     # Iniciar servidor local
     port = args.port
-    handler = lambda *a, **k: CFGServer(*a, json_data=cfg_data, trace_data=trace_data, **k)
+    handler = lambda *a, **k: CFGServer(*a, json_data=cfg_data, **k)
 
     server = None
     for p in range(port, port + 10):
@@ -985,8 +792,8 @@ def main():
 
     url = f"http://localhost:{port}"
     print("\n" + "=" * 65)
-    print("🚀 Visualizador Web RAVE CFG & Inspector de Código en marcha")
-    print(f"👉 URL: {url}")
+    print("Visualizador Web RAVE CFG & Inspector de Código en marcha")
+    print(f"URL: {url}")
     print("Presiona Ctrl+C para detener el servidor.")
     print("=" * 65 + "\n")
 

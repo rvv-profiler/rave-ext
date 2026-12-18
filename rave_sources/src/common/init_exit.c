@@ -23,6 +23,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/file.h>
+#include <time.h>
+#include <unistd.h>
 #include <unistd.h>
 
 void rave_exit()
@@ -488,7 +490,13 @@ void rave_init(int argc, char **argv){
 		}
 
 		if (INST_TRACE_ENABLED){
-			inst_trace_init();
+			RAVE_SESSION_ID = (uint32_t)getpid() ^ (uint32_t)time(NULL);
+			if (INST_TRACE_NAME == NULL) {
+                INST_TRACE_NAME = strdup("trace.dyn.bin");
+			}
+			inst_trace_init(RAVE_SESSION_ID);
+		} else if (TRACE_BB) {
+			RAVE_SESSION_ID = (uint32_t)getpid() ^ (uint32_t)time(NULL);
 		}
 
 		rave_ini_regions();

@@ -324,17 +324,6 @@ void scalar_block_exec(thread_state_t * state, scalar_block_data_t * data){
 	int n_instr = data->instr;
 
 	if (TRACE_ENABLED){
-        if (INST_TRACE_ENABLED && TRACE_SCALAR){
-            for(int i=0; i<n_instr; ++i){
-                inst_trace_emit_scalar(state,
-                                       data->PCs ? data->PCs[i] : 0,
-                                       (data->strings ? data->strings[i] : NULL),
-                                       0,
-                                       (data->dst_d ? data->dst_d[i] : -1),
-                                       (data->src1_d ? data->src1_d[i] : -1),
-                                       (data->src2_d ? data->src2_d[i] : -1));
-            }
-        }
         if(TRACE_EXTENDED && TRACE_SCALAR){
             for(int i=0; i<n_instr; ++i){
                 inst_compressed_t instr_c;
@@ -700,10 +689,24 @@ static void track_dependencies(thread_state_t * state, const instr_data * instr,
     track_vector_parallelism_available(state, dst_mask, src_mask);
 }
 
+static inline bool is_whole_register_insn(const instr_data * instr) {
+#ifndef RVV_07
+	return is_type_ext(instr->type_ext, TYPE_EXT_MEMORY_WHOLE_REGISTER, TYPE_EXT_MEMORY_WHOLE_REGISTER) ||
+	       (((instr->instr32 & 0x7F) == 0x57) && (((instr->instr32 >> 26) & 0x3F) == 0x27) && (((instr->instr32 >> 12) & 0x07) == 0x03));
+#else
+	(void)instr;
+	return false;
+#endif
+}
+
 static void accumulate_counters(thread_state_t * state, profile_t * loop_profile, const instr_data * instr,
                                 uint64_t vl, uint64_t vtype, uint64_t sew, uint64_t lmul, int stride) {
 	loop_profile->loop_instr++; 
 	if (is_type(instr->type, T_VECTOR)) {
+		bool vill = (vtype >> 63) & 0x1;
+		if (sew >= SEWS || (vill && !is_whole_register_insn(instr))) {
+			return;
+		}
 		record_vector_register(state->accum_counters.vector_register_usage, instr->dst_d);
 		record_vector_register(state->accum_counters.vector_register_usage, instr->src1_d);
 		record_vector_register(state->accum_counters.vector_register_usage, instr->src2_d);
@@ -985,9 +988,11 @@ static void accumulate_counters(thread_state_t * state, profile_t * loop_profile
 	}else if (is_type(instr->type, T_VSETVL)){ 
 		loop_profile->loop_weight += 1;
 		++state->accum_counters.vsetvl_instr;
-		++state->accum_counters.sv_vsetvl_instr[sew];
-		if (instr->vinstr_idx >= 0)
-			++state->accum_counters.vinstr[instr->vinstr_idx][sew];
+		if (sew < SEWS) {
+			++state->accum_counters.sv_vsetvl_instr[sew];
+			if (instr->vinstr_idx >= 0)
+				++state->accum_counters.vinstr[instr->vinstr_idx][sew];
+		}
 	}
 }
 
@@ -1114,12 +1119,17 @@ void insn_exec(thread_state_t * state, instr_data * instr){
 #ifdef RVV_07
 		sew = (new_vtype >> 2) & 0x7;
 		lmul = new_vtype & 0x3;
+		bool new_vill = ((new_vtype & ~0x7FULL) != 0) || (sew >= SEWS);
 #else
 		sew = (new_vtype >> 3) & 0x7;
 		lmul = new_vtype & 0x7;
+		bool new_vill = ((new_vtype & ~0xFFULL) != 0) || (lmul == 4) || (sew >= SEWS);
 #endif
-		double lmul_real = lmul < 4 ? (double)(1 << lmul) : (lmul > 4 ? 1.0 / (double)(1 << (8 - lmul)) : 0);
-		uint64_t new_vlmax = (lmul_real > 0) ? (uint64_t)((RAVE_VLMAX * lmul_real) / (double)(8ULL << sew)) : 0;
+		double lmul_real = (!new_vill && lmul < 4) ? (double)(1 << lmul) : ((!new_vill && lmul > 4) ? 1.0 / (double)(1 << (8 - lmul)) : 0.0);
+		uint64_t new_vlmax = (!new_vill && lmul_real > 0) ? (uint64_t)((RAVE_VLMAX * lmul_real) / (double)(8ULL << sew)) : 0;
+		if (new_vlmax == 0) {
+			new_vill = true;
+		}
 
 		if (is_vsetivli){ // vsetivli
 			rvl = (uint64_t)src1;
@@ -1127,9 +1137,9 @@ void insn_exec(thread_state_t * state, instr_data * instr){
 			rvl = (uint64_t)get_xreg(state,src1); 
 		}
 
-		uint64_t new_vl = (rvl == UINT64_MAX) ? new_vlmax : ((rvl <= new_vlmax) ? rvl : new_vlmax);
-		double rvl_bytes = rvl * (1ULL << sew); // As is int bytes.
-		if(!is_vtype_only && rvl != UINT64_MAX) state->accum_counters.rvl_accumulated_b += rvl_bytes;
+		uint64_t new_vl = new_vill ? 0 : ((rvl == UINT64_MAX) ? new_vlmax : ((rvl <= new_vlmax) ? rvl : new_vlmax));
+		double rvl_bytes = (!new_vill) ? (double)rvl * (double)(1ULL << sew) : 0.0; // As is int bytes.
+		if(!is_vtype_only && rvl != UINT64_MAX && !new_vill) state->accum_counters.rvl_accumulated_b += rvl_bytes;
 
 		gpointer key = (gpointer)(uintptr_t)instr->PC;
 
@@ -1208,19 +1218,6 @@ void insn_exec(thread_state_t * state, instr_data * instr){
 			release_lock(write_lock);
 		}
 
-		//  Instruction Trace  //
-		if (INST_TRACE_ENABLED){
-			if (is_type(instr->type, T_VSETVL)){
-				inst_trace_emit_vsetvl(state, instr, rvl, vl, vtype);
-			}else{
-				void * idx_ptr = indexes_8 ? (void*)indexes_8 :
-				                 indexes_16 ? (void*)indexes_16 :
-				                 indexes_32 ? (void*)indexes_32 : (void*)indexes_64;
-				inst_trace_emit_vector(state, instr, vl, sew, lmul, vtype, addr, stride,
-				                       idx_ptr, is_subsubtype(instr->type, T_INDEX));
-			}
-		}
-
 		//  PRV  //
 		if (PRINT_PRV){
 			int cpu_index = state->cpu_index;
@@ -1291,7 +1288,7 @@ void insn_exec(thread_state_t * state, instr_data * instr){
 				trace_event_value(FD_PRV,event_instruction, instr->paraver_code);
 				trace_event_value(FD_PRV,event_vl, vl);
 				if (MUSA){
-					trace_event_value(FD_PRV,event_sew, 1<<(3+sew));
+					trace_event_value(FD_PRV,event_sew, sew < SEWS ? (1<<(3+sew)) : 0);
 					int musa_lmul = lmul<4 ? 1<<lmul : lmul==5?18 : lmul==6?14 : lmul==7?12 : 0;
 					trace_event_value(FD_PRV,event_lmul, musa_lmul);
 				}else{

@@ -143,7 +143,7 @@ QEMU_PLUGIN_EXPORT int qemu_plugin_install(qemu_plugin_id_t id,
 {
 		rave_init(argc,argv);
         if (TRACE_BB) {
-            bb_tracker_init(alloc_threads > 0 ? alloc_threads : 64);
+            bb_tracker_init(alloc_threads > 0 ? alloc_threads : 64, RAVE_SESSION_ID);
         }
 		qemu_plugin_register_vcpu_tb_trans_cb(id, vcpu_tb_trans);
 		qemu_plugin_register_atexit_cb(id, plugin_exit, NULL);
@@ -255,6 +255,7 @@ void vcpu_tb_trans(qemu_plugin_id_t id, struct qemu_plugin_tb *tb)
 
 			if (TRACE_BB && bb_insns) {
 				bb_insns[i].asm_str = strdup(insn_disas ? insn_disas : "");
+				bb_insns[i].is_rvc = (qemu_plugin_insn_size(insn) == 2);
 				bb_insns[i].dst_id = insn_struct->dst_d;
 				bb_insns[i].src1_id = insn_struct->src1_d;
 				bb_insns[i].src2_id = insn_struct->src2_d;
@@ -289,6 +290,7 @@ void vcpu_tb_trans(qemu_plugin_id_t id, struct qemu_plugin_tb *tb)
 			}
 			if (TRACE_BB && bb_insns) {
 				bb_insns[i].asm_str = strdup(insn_disas ? insn_disas : "");
+				bb_insns[i].is_rvc = (qemu_plugin_insn_size(insn) == 2);
 				bb_insns[i].uf_id = 0; /* escalar */
 				bb_insns[i].dst_id = -1;
 				bb_insns[i].src1_id = -1;
@@ -318,6 +320,7 @@ void vcpu_tb_trans(qemu_plugin_id_t id, struct qemu_plugin_tb *tb)
 			}
 			if (TRACE_BB && bb_insns) {
 				bb_insns[i].asm_str = strdup(insn_disas ? insn_disas : "");
+				bb_insns[i].is_rvc = (qemu_plugin_insn_size(insn) == 2);
 				bb_insns[i].uf_id = 0; /* escalar */
 				bb_insns[i].src3_id = -1;
 				scalar_register_ids(insn_disas,

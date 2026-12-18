@@ -1,5 +1,6 @@
 #include "bb_tracker.h"
 #include "state.h"
+#include "inst_trace.h"
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -15,6 +16,7 @@ typedef struct {
 
 static vcpu_bb_state_t *g_vcpu_states = NULL;
 static size_t g_max_vcpus = 0;
+static uint32_t g_session_id = 0;
 
 /** Consideremos los bloques básicos como aquellas secuencias SESE, es decir,
  * single-entry single-exit. Por lo tanto, un bloque básico termina cuando se encuentra
@@ -29,7 +31,7 @@ static GHashTable *g_bb_edges_map = NULL; /* clave: (src_id << 32) | dst_id -> v
 static GPtrArray  *g_bb_edges = NULL;
 static GMutex      g_bb_lock;
 
-void bb_tracker_init(size_t max_vcpus) {
+void bb_tracker_init(size_t max_vcpus, uint32_t session_id) {
     g_max_vcpus = (max_vcpus > 0) ? max_vcpus : 64;
     g_vcpu_states = (vcpu_bb_state_t*)calloc(g_max_vcpus, sizeof(vcpu_bb_state_t));
     for (size_t v = 0; v < g_max_vcpus; ++v) {
@@ -78,6 +80,27 @@ bb_terminator_t bb_tracker_classify_terminator(uint32_t op) {
         if (funct3 == 0) return BB_END;
     } 
     return BB_TERM_CONTINUE;
+}
+
+static uint32_t resolve_bb_insn_idx(void *ctx, uint64_t target_pc) {
+    const bb_node_t *node = (const bb_node_t *)ctx;
+    if (!node || !node->tb_blocks) return 0;
+
+    uint32_t idx = 0;
+    for (guint b = 0; b < node->tb_blocks->len; ++b) {
+        const tb_data_t *tb = (const tb_data_t *)g_ptr_array_index(node->tb_blocks, b);
+        if (target_pc >= tb->pc && target_pc <= tb->end_pc && tb->insns) {
+            uint64_t cur_pc = tb->pc;
+            for (uint32_t i = 0; i < tb->n; ++i) {
+                if (cur_pc == target_pc) {
+                    return idx + i;
+                }
+                cur_pc += tb->insns[i].is_rvc ? 2 : 4;
+            }
+        }
+        idx += tb->n;
+    }
+    return 0;
 }
 
 void bb_tracker_on_tb_exec(unsigned int vcpu_index, tb_data_t *tb_data) {
@@ -140,6 +163,10 @@ void bb_tracker_on_tb_exec(unsigned int vcpu_index, tb_data_t *tb_data) {
         st->last_bb_id = node->id;
 
         g_mutex_unlock(&g_bb_lock);
+
+        if (INST_TRACE_ENABLED) {
+            inst_trace_emit_bb(node->id, resolve_bb_insn_idx, node);
+        }
     }
 }
 
@@ -219,6 +246,7 @@ void bb_tracker_dump_json(const char *filepath) {
 
     fprintf(f, "{\n");
     fprintf(f, "  \"generator\": \"RAVE\",\n");
+    fprintf(f, "  \"session_id\": \"%u\",\n", g_session_id);
     fprintf(f, "  \"schema_version\": \"1.0.0\",\n");
     if (BINARY_NAME) {
         fprintf(f, "  \"binary\": \"%s\",\n", BINARY_NAME);

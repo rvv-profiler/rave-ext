@@ -14,6 +14,7 @@ typedef enum {
 typedef struct {
     char *asm_str;
     uint8_t uf_id;
+    bool is_rvc;
     int dst_id;
     int src1_id;
     int src2_id;
@@ -46,7 +47,7 @@ typedef struct {
 } bb_edge_t;
 
 /* Inicialización del tracker y reserva de estructuras */
-void bb_tracker_init(size_t max_vcpus);
+void bb_tracker_init(size_t max_vcpus, uint32_t session_id);
 
 /* Clasificador estático de fin de bloque (RVC 16-bit y RISC-V 32-bit) */
 bb_terminator_t bb_tracker_classify_terminator(uint32_t op);

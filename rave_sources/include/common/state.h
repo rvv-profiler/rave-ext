@@ -40,6 +40,7 @@ extern char INST_TRACE_ENABLED;
 extern char INST_TRACE_BB_MODE;
 extern char * INST_TRACE_NAME;
 extern FILE * FD_INST_TRACE;
+extern uint32_t RAVE_SESSION_ID;
 extern char DEBUG_INFO;
 extern int RAW_DIST;
 extern int RAW_DIST_CHAINING;
