@@ -207,6 +207,7 @@ void vcpu_tb_trans(qemu_plugin_id_t id, struct qemu_plugin_tb *tb)
 
 	size_t n = qemu_plugin_tb_n_insns(tb);
     size_t vector_count = 0;
+	bool prev_wrote_mask = false;
 
 	if (!PRINT_PRV && !PRINT_LOGFILE && !PRINT_REPORT && !PRINT_CSV && !PRINT_PROFILE && !PRINT_JSON && !INST_TRACE_ENABLED && !TRACE_BB){
 		return;
@@ -247,11 +248,13 @@ void vcpu_tb_trans(qemu_plugin_id_t id, struct qemu_plugin_tb *tb)
             vector_count++;
 			//Register scalar block
 			if (scalar_block_start != i){
-				qemu_plugin_register_vcpu_insn_exec_cb(qemu_plugin_tb_get_insn(tb,scalar_block_start), vcpu_scalar_block_exec, QEMU_PLUGIN_CB_NO_REGS, scalar_block_data);
+				qemu_plugin_register_vcpu_insn_exec_cb(qemu_plugin_tb_get_insn(tb,scalar_block_start), vcpu_scalar_block_exec, (INST_TRACE_ENABLED && prev_wrote_mask) ? QEMU_PLUGIN_CB_R_REGS : QEMU_PLUGIN_CB_NO_REGS, scalar_block_data);
 			}
 			//Register vector instruction
 			instr_data * insn_struct = fill_instr_struct(insn_vaddr, insn_disas, insn_opcode, PRINT_PRV);
 			qemu_plugin_register_vcpu_insn_exec_cb(insn, vcpu_insn_exec, QEMU_PLUGIN_CB_R_REGS, insn_struct);
+			prev_wrote_mask = (insn_struct->dst_d == (RAVE_INI_REG_V + 0) ||
+			                   is_type_ext(insn_struct->type_ext, MASK_EXT_SUBSUBTYPE, TYPE_EXT_ARITH_MASK));
 
 			if (TRACE_BB && bb_insns) {
 				bb_insns[i].asm_str = strdup(insn_disas ? insn_disas : "");
@@ -286,8 +289,9 @@ void vcpu_tb_trans(qemu_plugin_id_t id, struct qemu_plugin_tb *tb)
 		else if (is_rave_api(insn_opcode, insn)){
 			//Register scalar block
 			if (scalar_block_start != i){
-				qemu_plugin_register_vcpu_insn_exec_cb(qemu_plugin_tb_get_insn(tb,scalar_block_start), vcpu_scalar_block_exec, QEMU_PLUGIN_CB_NO_REGS, scalar_block_data);
+				qemu_plugin_register_vcpu_insn_exec_cb(qemu_plugin_tb_get_insn(tb,scalar_block_start), vcpu_scalar_block_exec, (INST_TRACE_ENABLED && prev_wrote_mask) ? QEMU_PLUGIN_CB_R_REGS : QEMU_PLUGIN_CB_NO_REGS, scalar_block_data);
 			}
+			prev_wrote_mask = false;
 			if (TRACE_BB && bb_insns) {
 				bb_insns[i].asm_str = strdup(insn_disas ? insn_disas : "");
 				bb_insns[i].is_rvc = (qemu_plugin_insn_size(insn) == 2);
@@ -350,7 +354,7 @@ void vcpu_tb_trans(qemu_plugin_id_t id, struct qemu_plugin_tb *tb)
     } 
 
 	if (scalar_block_start != n){ //Unfinished scalar block
-		qemu_plugin_register_vcpu_insn_exec_cb(qemu_plugin_tb_get_insn(tb,scalar_block_start), vcpu_scalar_block_exec, QEMU_PLUGIN_CB_NO_REGS, scalar_block_data);
+		qemu_plugin_register_vcpu_insn_exec_cb(qemu_plugin_tb_get_insn(tb,scalar_block_start), vcpu_scalar_block_exec, (INST_TRACE_ENABLED && prev_wrote_mask) ? QEMU_PLUGIN_CB_R_REGS : QEMU_PLUGIN_CB_NO_REGS, scalar_block_data);
 	}
 #ifdef TIMEDEBUG
 	uint64_t time2 = getmicros();

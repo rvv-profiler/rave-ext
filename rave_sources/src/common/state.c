@@ -134,6 +134,8 @@ void reset_thread(int cpu_index){
 	state -> print_first_scalar = 1;
 	state -> need_align = 1;
 	state -> timestamp = 0;
+	state -> pending_mask = false;
+	state -> pending_mask_vl = 0;
 
 	//Loop control:
 	reset_profile(&state->loop_profile);

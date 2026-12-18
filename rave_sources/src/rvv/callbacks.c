@@ -316,8 +316,27 @@ inline void detect_func_start(calltrace_t * call_trace, uint64_t PC){
 	}
 }
 
+inline int count_1s(char * reg, int vlB);
+
+static inline void flush_pending_mask(thread_state_t * state) {
+	if (!INST_TRACE_ENABLED || !state->pending_mask) return;
+	state->pending_mask = false;
+	uint64_t m_vl = state->pending_mask_vl;
+	uint32_t ones = 0;
+	if (m_vl > 0) {
+		size_t mask_bytes = (size_t)((m_vl + 7ULL) / 8ULL);
+		char * mask = get_vreg(state, 0, mask_bytes);
+		if (mask != NULL) {
+			ones = (uint32_t)count_1s(mask, (int)m_vl);
+			free(mask);
+		}
+	}
+	inst_trace_emit_mask(ones);
+}
+
 void scalar_block_exec(thread_state_t * state, scalar_block_data_t * data){
 
+	flush_pending_mask(state);
 	uint64_t thread_timestamp = synch_threads(state);
 	if (thread_timestamp==(uint64_t)-1) return;
 	profile_t * loop_profile = &state->loop_profile;
@@ -999,6 +1018,7 @@ static void accumulate_counters(thread_state_t * state, profile_t * loop_profile
 //Vector and vsetvli instructions
 void insn_exec(thread_state_t * state, instr_data * instr){
 
+    flush_pending_mask(state);
     if(DEBUG_INFO) fprintf(stdout, "Executing instruction: %s\n", instr->asm_string);
 	uint64_t thread_timestamp = synch_threads(state);
 	if (thread_timestamp==(uint64_t)-1) return;
@@ -1017,6 +1037,7 @@ void insn_exec(thread_state_t * state, instr_data * instr){
 
 	int row = SCALAR_ROW;
 	uint64_t vl=0, vtype = 0, sew=3, lmul=1, rvl=0;
+    uint16_t trace_vl_b = 0, trace_vtype = 0;
 	uint64_t addr = 0;
 	int stride = 0;
 	int data_sew = 3;
@@ -1124,7 +1145,8 @@ void insn_exec(thread_state_t * state, instr_data * instr){
 		sew = (new_vtype >> 3) & 0x7;
 		lmul = new_vtype & 0x7;
 		bool new_vill = ((new_vtype & ~0xFFULL) != 0) || (lmul == 4) || (sew >= SEWS);
-#endif
+#endif        
+
 		double lmul_real = (!new_vill && lmul < 4) ? (double)(1 << lmul) : ((!new_vill && lmul > 4) ? 1.0 / (double)(1 << (8 - lmul)) : 0.0);
 		uint64_t new_vlmax = (!new_vill && lmul_real > 0) ? (uint64_t)((RAVE_VLMAX * lmul_real) / (double)(8ULL << sew)) : 0;
 		if (new_vlmax == 0) {
@@ -1137,9 +1159,22 @@ void insn_exec(thread_state_t * state, instr_data * instr){
 			rvl = (uint64_t)get_xreg(state,src1); 
 		}
 
-		uint64_t new_vl = new_vill ? 0 : ((rvl == UINT64_MAX) ? new_vlmax : ((rvl <= new_vlmax) ? rvl : new_vlmax));
+		uint64_t new_vl = 0;
+		if (!new_vill) {
+			if (is_vsetivli) {
+				new_vl = (rvl <= new_vlmax) ? rvl : new_vlmax;
+			} else if (src1 == 0) {
+				int rd = (int)((instr->instr32 >> 7) & 0x1F);
+				new_vl = (rd == 0) ? ((vl <= new_vlmax) ? vl : new_vlmax) : new_vlmax;
+			} else {
+				new_vl = (rvl <= new_vlmax) ? rvl : new_vlmax;
+			}
+		}
 		double rvl_bytes = (!new_vill) ? (double)rvl * (double)(1ULL << sew) : 0.0; // As is int bytes.
 		if(!is_vtype_only && rvl != UINT64_MAX && !new_vill) state->accum_counters.rvl_accumulated_b += rvl_bytes;
+
+        trace_vtype = (uint16_t)((new_vtype & 0xFFULL) | (new_vill ? 0x100ULL : 0ULL));
+        trace_vl_b = new_vill ? 0 : (uint16_t)((new_vl * (1ULL << sew)) & 0x7FFFU);
 
 		gpointer key = (gpointer)(uintptr_t)instr->PC;
 
@@ -1185,7 +1220,7 @@ void insn_exec(thread_state_t * state, instr_data * instr){
 				info->vl_set = new_vl;
 				info->counter = counter + 1;
 			}
-
+            
 		} else if(!is_vtype_only){
 			if(new_vl > 0) {
 				for(int i = 0; i < 6; i++) {
@@ -1194,6 +1229,29 @@ void insn_exec(thread_state_t * state, instr_data * instr){
 			}
 		}
 	}
+
+    // Traces - RaveExtended
+    if (INST_TRACE_ENABLED){
+        if (is_type(instr->type, T_VSETVL)){
+            inst_trace_emit_vtype(trace_vl_b, trace_vtype);
+        }else{
+            if (instr->dst_d == (RAVE_INI_REG_V + 0) && 
+                is_type_ext(instr->type_ext, MASK_EXT_SUBSUBTYPE, TYPE_EXT_ARITH_MASK)) {
+				state->pending_mask = true;
+				state->pending_mask_vl = vl;
+			}
+            bool is_var_slide = is_type_ext(instr->type_ext, MASK_EXT_SUBSUBTYPE, TYPE_EXT_ARITH_SLIDE) &&
+                                !is_type_ext(instr->type_ext, TYPE_EXT_SLIDE_1, TYPE_EXT_SLIDE_1);
+
+            bool is_gather = is_type_ext(instr->type_ext, MASK_EXT_SUBSUBTYPE, TYPE_EXT_ARITH_GATHER);
+
+            if (is_type_ext(instr->type_ext, MASK_EXT_OPERAND, TYPE_EXT_READ_SCALAR) &&
+                (is_var_slide || is_gather)) {
+                int rs1 = (int)((instr->instr32 >> 15) & 0x1FU);
+                inst_trace_emit_scalar(instr->PC, (uint64_t)get_xreg(state, rs1));
+            }
+		}
+    }
 
     // Dependencies tracking
     track_dependencies(state, instr, lmul);

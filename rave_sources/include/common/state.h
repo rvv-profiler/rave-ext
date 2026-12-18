@@ -122,6 +122,9 @@ struct thread_state_t{
 
     int prev_vec_type_ext;
 
+    bool pending_mask;
+    uint64_t pending_mask_vl;
+
 	void * regs;
 };
 typedef struct thread_state_t thread_state_t;
