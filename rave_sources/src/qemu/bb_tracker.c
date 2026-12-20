@@ -247,7 +247,7 @@ void bb_tracker_dump_json(const char *filepath) {
 
     fprintf(f, "{\n");
     fprintf(f, "  \"generator\": \"RAVE\",\n");
-    fprintf(f, "  \"session_id\": \"%u\",\n", g_session_id);
+    fprintf(f, "  \"session_id\": %u,\n", g_session_id);
     fprintf(f, "  \"schema_version\": \"1.0.0\",\n");
     if (BINARY_NAME) {
         fprintf(f, "  \"binary\": \"%s\",\n", BINARY_NAME);
