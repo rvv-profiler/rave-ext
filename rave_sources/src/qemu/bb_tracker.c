@@ -33,6 +33,7 @@ static GMutex      g_bb_lock;
 
 void bb_tracker_init(size_t max_vcpus, uint32_t session_id) {
     g_max_vcpus = (max_vcpus > 0) ? max_vcpus : 64;
+    g_session_id = session_id;
     g_vcpu_states = (vcpu_bb_state_t*)calloc(g_max_vcpus, sizeof(vcpu_bb_state_t));
     for (size_t v = 0; v < g_max_vcpus; ++v) {
         g_vcpu_states[v].last_bb_id = UINT32_MAX;
