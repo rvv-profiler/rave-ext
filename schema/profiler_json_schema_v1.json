@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "RAVE Profiler JSON Schema",
-  "version": "2.0.1",
+  "version": "3.0.0",
   "description": "Esquema del JSON de contadores por region que genera RAVE (RAVE_PRINT_JSON / rave --json) y que consume el visor ../profiler/. El contrato campo a campo esta documentado en docs/PROFILER_JSON_API.md; este fichero es su version legible por maquina. Notas: (1) `generator` identifica quien lo escribio y `schema_version` la version semantica del esquema emitido; (2) los recuentos se emiten con %.0f, por eso son `integer`, mientras que las medias/ratios se emiten como `number` (un real entero sale sin parte decimal, p. ej. \"avg_lmul\": 1); (3) `binary`, `name` y `parent` pueden ser null; (4) los contadores por instruccion cuelgan DIRECTAMENTE de cada region, con los mismos niveles que docs/rvv instr.md ($defs/category): en `counters` ya no hay desgloses arith/memory/reduction/mask/other ni contadores agregados, se deducen de las categorias; (5) additionalProperties=false a proposito: el objetivo del esquema es detectar campos nuevos o desaparecidos.",
   "type": "object",
   "required": [
@@ -23,7 +23,7 @@
     },
     "schema_version": {
       "type": "string",
-      "enum": ["2.0.1"],
+      "enum": ["3.0.0"],
       "description": "Version semantica del esquema JSON emitido por RAVE."
     },
     "binary": {
@@ -113,15 +113,15 @@
       "type": "object",
       "description": "Estadisticas y dependencias de la region. Ya NO lleva contadores por instruccion (estan en la propia region) ni desgloses arith/memory/reduction/mask/other.",
       "required": ["moved_bytes", "flops", "global_stats", "dependencies",
-                   "instructions_previous_version"],
+                   "vector_summary"],
       "additionalProperties": false,
       "properties": {
         "moved_bytes": { "$ref": "#/$defs/triple" },
         "flops": { "$ref": "#/$defs/triple" },
         "global_stats": { "$ref": "#/$defs/globalStats" },
         "dependencies": { "$ref": "#/$defs/dependencies" },
-        "instructions_previous_version":
-          { "$ref": "#/$defs/instructionsPreviousVersion" },
+        "vector_summary":
+          { "$ref": "#/$defs/vectorSummary" },
         "memory_addresses": { "$ref": "#/$defs/memoryAddresses" },
         "masked": { "$ref": "#/$defs/masked" }
       }
@@ -129,11 +129,10 @@
 
     "triple": {
       "type": "object",
-      "description": "Desglose escalar/vectorial de una magnitud (bytes o FLOPs). total = scalar + vector.",
-      "required": ["total", "scalar", "vector"],
+      "description": "Desglose escalar/vectorial de una magnitud (bytes o FLOPs).",
+      "required": ["scalar", "vector"],
       "additionalProperties": false,
       "properties": {
-        "total": { "type": "number" },
         "scalar": { "type": "number" },
         "vector": { "type": "number" }
       }
@@ -146,7 +145,6 @@
         "avg_vl_bits",
         "avg_lmul",
         "avg_occupancy",
-        "vlen_bits",
         "avg_vlmax_elems",
         "unique_vector_registers"
       ],
@@ -183,7 +181,6 @@
           "maximum": 1,
           "description": "Media de min(VL*SEW, VLEN*LMUL)/(VLEN*LMUL); 1.0 = datapath lleno."
         },
-        "vlen_bits": { "type": "integer", "minimum": 0 },
         "avg_vlmax_elems": { "type": "number", "minimum": 0 },
         "tu_effective": {
           "type": "integer",
@@ -225,11 +222,10 @@
       "properties": {
         "scalar": {
           "type": "object",
-          "description": "Riesgos entre registros escalares. total = raw + waw + war.",
-          "required": ["total", "raw", "waw", "war"],
+          "description": "Riesgos entre registros escalares.",
+          "required": ["raw", "waw", "war"],
           "additionalProperties": false,
           "properties": {
-            "total": { "type": "integer", "minimum": 0 },
             "raw": { "type": "integer", "minimum": 0 },
             "waw": { "type": "integer", "minimum": 0 },
             "war": { "type": "integer", "minimum": 0 }
@@ -237,11 +233,10 @@
         },
         "vector": {
           "type": "object",
-          "description": "Riesgos con registros vectoriales. total = raw.count + waw.count + war.count.",
-          "required": ["total", "raw", "waw", "war"],
+          "description": "Riesgos con registros vectoriales.",
+          "required": ["raw", "waw", "war"],
           "additionalProperties": false,
           "properties": {
-            "total": { "type": "integer", "minimum": 0 },
             "raw": { "$ref": "#/$defs/depVector" },
             "waw": { "$ref": "#/$defs/depVector" },
             "war": { "$ref": "#/$defs/depVector" },
@@ -275,22 +270,14 @@
         },
         "histogram": {
           "$ref": "#/$defs/dependencyDistanceHistogram",
-          "description": "Histograma de distancias con bins 1, 2, 3, 4, 5-8, 9-16, 17-32, >32."
-        },
-        "cdf": {
-          "$ref": "#/$defs/dependencyCdf",
-          "description": "Distribución acumulada de las distancias."
-        },
-        "percentiles": {
-          "$ref": "#/$defs/dependencyPercentiles",
-          "description": "Mediana, P90 y P99 de la distancia."
+          "description": "Histograma de distancias con bins 1, 2, 3, 4, 5-8, 9-16, 17-32, 33-64, >64."
         }
       }
     },
 
     "dependencyDistanceHistogram": {
       "type": "object",
-      "required": ["1", "2", "3", "4", "5-8", "9-16", "17-32", ">32"],
+      "required": ["1", "2", "3", "4", "5-8", "9-16", "17-32", "33-64", ">64"],
       "additionalProperties": false,
       "properties": {
         "1": { "type": "integer", "minimum": 0 },
@@ -300,33 +287,8 @@
         "5-8": { "type": "integer", "minimum": 0 },
         "9-16": { "type": "integer", "minimum": 0 },
         "17-32": { "type": "integer", "minimum": 0 },
-        ">32": { "type": "integer", "minimum": 0 }
-      }
-    },
-
-    "dependencyCdf": {
-      "type": "object",
-      "required": ["1", "2", "4", "8", "16", "32", "64"],
-      "additionalProperties": false,
-      "properties": {
-        "1":  { "type": "number", "minimum": 0},
-        "2":  { "type": "number", "minimum": 0},
-        "4":  { "type": "number", "minimum": 0},
-        "8":  { "type": "number", "minimum": 0},
-        "16": { "type": "number", "minimum": 0},
-        "32": { "type": "number", "minimum": 0},
-        "64": { "type": "number", "minimum": 0}
-      }
-    },
-
-    "dependencyPercentiles": {
-      "type": "object",
-      "required": ["median", "p90", "p99"],
-      "additionalProperties": false,
-      "properties": {
-        "median": { "type": "number", "minimum": 0 },
-        "p90": { "type": "number", "minimum": 0 },
-        "p99": { "type": "number", "minimum": 0 }
+        "33-64": { "type": "integer", "minimum": 0 },
+        ">64": { "type": "integer", "minimum": 0 }
       }
     },
 
@@ -454,16 +416,14 @@
       }
     },
 
-    "instructionsPreviousVersion": {
+    "vectorSummary": {
       "type": "object",
-      "description": "Recuentos de instrucciones de la region: total = scalar + vsetvl + vector, y vector = suma de sew[i].instr. El desglose por instruccion esta en las categorias de la region, y su suma es total - scalar.",
-      "required": ["total", "scalar", "vsetvl", "vector", "sew"],
+      "description": "Recuentos escalar/vsetvl y resumen por SEW de la region. El desglose por instruccion esta en las categorias de la region.",
+      "required": ["scalar", "vsetvl", "sew"],
       "additionalProperties": false,
       "properties": {
-        "total": { "type": "integer", "minimum": 0 },
         "scalar": { "type": "integer", "minimum": 0 },
         "vsetvl": { "type": "integer", "minimum": 0 },
-        "vector": { "type": "integer", "minimum": 0 },
         "sew": {
           "type": "array",
           "minItems": 4,

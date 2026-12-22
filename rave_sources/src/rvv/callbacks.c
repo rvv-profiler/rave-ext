@@ -269,12 +269,14 @@ inline uint64_t synch_threads(thread_state_t * state){
 			//Target is global when align=1, is parallle barrier when align=2
 			uint64_t target_time = state->need_align==1 ? thread_timestamp : parallel_region.barrier_time;
 			if (thread_timestamp < target_time){ //Jump only forward
+#ifndef RAVE_NO_LEGACY
 				if (TRACE_ENABLED && PRINT_PRV && !MUSA){
 					set_lock(write_lock);
 					trace_row(FD_PRV,mpi_rank, cpu_index, state->last_row, thread_timestamp);
 					clean_event(FD_PRV); 
 					release_lock(write_lock);
 				}
+#endif
 				thread_timestamp=target_time; 
 				state->print_first_scalar = 1;
 			}
@@ -285,6 +287,7 @@ inline uint64_t synch_threads(thread_state_t * state){
 	return thread_timestamp;
 }
 
+#ifndef RAVE_NO_LEGACY
 inline void detect_loop_start(profile_t * loop_profile, uint64_t PC){
 	if (loop_profile->jump_PC!=(uint64_t)-1){
 		if (PC != loop_profile->jump_PC){ //Loop not taken
@@ -315,6 +318,7 @@ inline void detect_func_start(calltrace_t * call_trace, uint64_t PC){
 		add_to_calltrace(call_trace, PC);
 	}
 }
+#endif
 
 inline int count_1s(char * reg, int vlB);
 
@@ -339,7 +343,9 @@ void scalar_block_exec(thread_state_t * state, scalar_block_data_t * data){
 	flush_pending_mask(state);
 	uint64_t thread_timestamp = synch_threads(state);
 	if (thread_timestamp==(uint64_t)-1) return;
+#ifndef RAVE_NO_LEGACY
 	profile_t * loop_profile = &state->loop_profile;
+#endif
 	int n_instr = data->instr;
 
 	if (TRACE_ENABLED){
@@ -360,6 +366,7 @@ void scalar_block_exec(thread_state_t * state, scalar_block_data_t * data){
                 if (valid_reg_id(src2)) state->read_reg_deps[src2] = instr_c;
             }
         }
+#ifndef RAVE_NO_LEGACY
 		//LOOP PROFILER CONTROL
 		if (PRINT_PROFILE){
 			for(int i=0; i<n_instr; ++i){
@@ -435,6 +442,7 @@ void scalar_block_exec(thread_state_t * state, scalar_block_data_t * data){
 				release_lock(write_lock);
 			}
 		}
+#endif
 	}
 	
 	//Counters
@@ -455,6 +463,7 @@ void scalar_block_exec(thread_state_t * state, scalar_block_data_t * data){
 void rolling_scalar_block(uint32_t opcode, uint64_t PC, scalar_block_data_t * data){
 		int16_t type = instr_set_scalar_type(opcode);
 
+#ifndef RAVE_NO_LEGACY
 		if (TRACE_ENABLED && PRINT_PROFILE){
 			if (is_subtype(type, T_BRANCH)){
 				int64_t offset = get_loop_offset(opcode);
@@ -476,6 +485,9 @@ void rolling_scalar_block(uint32_t opcode, uint64_t PC, scalar_block_data_t * da
 			}
 #endif
 		}
+#else
+		(void)PC; // To avoid unused variable warning
+#endif
 		if (is_subsubsubtype(type, T_FUSED)) data->flops += 2;
 		else if (is_subsubsubtype(type, T_SINGLE)) data->flops += 1;
 		else if (is_subtype(type, T_MEMORY)){
@@ -833,6 +845,7 @@ static void accumulate_counters(thread_state_t * state, profile_t * loop_profile
                     if(is_type_ext(instr->type_ext, MASK_EXT_SUBSUBTYPE, TYPE_EXT_ARITH_COMP_FUSED)){
                         ++state->accum_counters.vwfused_instr[sew];
                     } else if(is_type_ext(instr->type_ext, MASK_EXT_SUBSUBTYPE, TYPE_EXT_ARITH_REDUCTION)){
+                        state->accum_counters.velem_reductions[sew] += vl;
                         if(is_type_ext(instr->type_ext, TYPE_EXT_FP, TYPE_EXT_INT)){
                             ++state->accum_counters.vint_reductions[sew];
                         } else {
@@ -869,6 +882,7 @@ static void accumulate_counters(thread_state_t * state, profile_t * loop_profile
                         }
                         if(is_type_ext(instr->type_ext, MASK_EXT_SUBSUBTYPE, TYPE_EXT_ARITH_MASK)){
                             ++state->accum_counters.vmask_instr[sew];
+                            state->accum_counters.velem_mask[sew] += vl;
                         } else if(is_type_ext(instr->type_ext, MASK_EXT_SUBSUBTYPE, TYPE_EXT_ARITH_COMPRESS)){
                             ++state->accum_counters.vcmprss_instr[sew];
                         } else if(is_type_ext(instr->type_ext, MASK_EXT_SUBSUBTYPE, TYPE_EXT_ARITH_GATHER)){
@@ -894,6 +908,7 @@ static void accumulate_counters(thread_state_t * state, profile_t * loop_profile
                                 ++state->accum_counters.vfused_instr[sew];
                             }
                         } else if(is_type_ext(instr->type_ext, MASK_EXT_SUBSUBTYPE, TYPE_EXT_ARITH_REDUCTION)){
+                            state->accum_counters.velem_reductions[sew] += vl;
                             if(is_type_ext(instr->type_ext, TYPE_EXT_FP, TYPE_EXT_INT))
                                 ++state->accum_counters.vint_reductions_n[sew];
                             else
@@ -1024,6 +1039,7 @@ void insn_exec(thread_state_t * state, instr_data * instr){
 	if (thread_timestamp==(uint64_t)-1) return;
 
 	profile_t * loop_profile = &state->loop_profile;
+#ifndef RAVE_NO_LEGACY
 	if (TRACE_ENABLED){
 		if (PRINT_PROFILE){
 			detect_loop_start(loop_profile, instr->PC);
@@ -1034,6 +1050,7 @@ void insn_exec(thread_state_t * state, instr_data * instr){
 #endif
 		}
 	}
+#endif
 
 	int row = SCALAR_ROW;
 	uint64_t vl=0, vtype = 0, sew=3, lmul=1, rvl=0;
@@ -1256,6 +1273,7 @@ void insn_exec(thread_state_t * state, instr_data * instr){
     // Dependencies tracking
     track_dependencies(state, instr, lmul);
 
+#ifndef RAVE_NO_LEGACY
 	//  Logfile  //
 	if (TRACE_ENABLED){
 		if (PRINT_LOGFILE){
@@ -1364,6 +1382,7 @@ void insn_exec(thread_state_t * state, instr_data * instr){
 			}
 		}
 	}
+#endif
 
 	if (indexes_8) { free(indexes_8); indexes_8 = NULL; }
 	if (indexes_16) { free(indexes_16); indexes_16 = NULL; }
@@ -1382,5 +1401,4 @@ void insn_exec(thread_state_t * state, instr_data * instr){
 	state->last_row = row;
 	state->print_first_scalar = 0;
 	state->last_was_vsetvl = is_type(instr->type, T_VSETVL);
-
 }

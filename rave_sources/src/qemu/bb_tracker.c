@@ -210,7 +210,6 @@ void bb_tracker_cleanup(void) {
         g_hash_table_destroy(g_bb_map);
         g_bb_map = NULL;
     }
-
     if (g_bb_edges) {
         for(size_t i = 0; i < g_bb_edges->len; ++i) {
             bb_edge_t *edge = (bb_edge_t *)g_ptr_array_index(g_bb_edges, i);

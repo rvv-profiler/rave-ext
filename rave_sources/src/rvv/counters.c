@@ -444,26 +444,6 @@ static void print_sew_json(FILE * fd, rave_counters * c, int s){
 	fputc('}', fd);
 }
 
-static double compute_percentile(const double bins[9], double total_count, double target_pct){
-	if (total_count <= 0) return 0.0;
-	double target = target_pct * total_count;
-	double cum = 0.0;
-
-	static const double bin_low[9]  = { 1.0, 2.0, 3.0, 4.0, 5.0,  9.0, 17.0, 33.0, 65.0 };
-	static const double bin_high[9] = { 1.0, 2.0, 3.0, 4.0, 8.0, 16.0, 32.0, 64.0, 128.0 };
-
-	for (int i = 0; i < 9; ++i){
-		if (bins[i] <= 0) continue;
-		if (cum + bins[i] >= target){
-			double frac = (target - cum) / bins[i];
-			if (bin_low[i] == bin_high[i]) return bin_low[i];
-			return bin_low[i] + frac * (bin_high[i] - bin_low[i]);
-		}
-		cum += bins[i];
-	}
-	return 128.0;
-}
-
 static void print_dep_vector_json(FILE * fd, int * first, const char * name,
                                   double count, double avg_dist,
                                   const double bins[9]){
@@ -472,7 +452,7 @@ static void print_dep_vector_json(FILE * fd, int * first, const char * name,
 	json_int(fd, &h, "count", count);
 	json_num(fd, &h, "avg_dist", safe_div(avg_dist, count));
 
-	/* Histograma de distancias: bins 1, 2, 3, 4, 5-8, 9-16, 17-32, >32 */
+	/* Histograma de distancias: bins 1, 2, 3, 4, 5-8, 9-16, 17-32, 33-64, >64 */
 	json_obj_open(fd, &h, "histogram");
 	{
 		int k = 1;
@@ -483,38 +463,8 @@ static void print_dep_vector_json(FILE * fd, int * first, const char * name,
 		json_int(fd, &k, "5-8", bins[4]);
 		json_int(fd, &k, "9-16", bins[5]);
 		json_int(fd, &k, "17-32", bins[6]);
-		json_int(fd, &k, ">32", bins[7] + bins[8]);
-	}
-	json_obj_close(fd);
-
-	/* Distribución acumulada (CDF: fracción acumulada 0..1 en distancias <= X) */
-	json_obj_open(fd, &h, "cdf");
-	{
-		int k = 1;
-		double c1 = bins[0];
-		double c2 = c1 + bins[1];
-		double c4 = c2 + bins[2] + bins[3];
-		double c8 = c4 + bins[4];
-		double c16 = c8 + bins[5];
-		double c32 = c16 + bins[6];
-		double c64 = c32 + bins[7];
-		json_num(fd, &k, "1", safe_div(c1, count));
-		json_num(fd, &k, "2", safe_div(c2, count));
-		json_num(fd, &k, "4", safe_div(c4, count));
-		json_num(fd, &k, "8", safe_div(c8, count));
-		json_num(fd, &k, "16", safe_div(c16, count));
-		json_num(fd, &k, "32", safe_div(c32, count));
-		json_num(fd, &k, "64", safe_div(c64, count));
-	}
-	json_obj_close(fd);
-
-	/* Percentiles de distancia: Mediana (P50), P90 y P99 */
-	json_obj_open(fd, &h, "percentiles");
-	{
-		int k = 1;
-		json_num(fd, &k, "median", compute_percentile(bins, count, 0.50));
-		json_num(fd, &k, "p90", compute_percentile(bins, count, 0.90));
-		json_num(fd, &k, "p99", compute_percentile(bins, count, 0.99));
+		json_int(fd, &k, "33-64", bins[7]);
+		json_int(fd, &k, ">64", bins[8]);
 	}
 	json_obj_close(fd);
 
@@ -586,7 +536,7 @@ static void print_parallelism_available_json(FILE * fd, int * first, const rave_
 }
 
 void print_counters_json(FILE * fd, rave_counters * c){
-	double vecinstr = 0, unique_regs = 0, vl_accum = 0, totinstr, totbytes, totflops;
+	double vecinstr = 0, unique_regs = 0, vl_accum = 0;
 	int f = 1, g;
 
 	for(int s=0; s<SEWS; ++s){
@@ -594,19 +544,16 @@ void print_counters_json(FILE * fd, rave_counters * c){
 		vl_accum += c->velem[s];
 	}
 	for(int r=0; r<NUM_VECTOR_REGS; ++r) if (c->vector_register_usage[r] > 0) ++unique_regs;
-	totinstr = c->scalar_instr + c->vsetvl_instr + vecinstr;
-	totbytes = c->moved_bytes_s + c->moved_bytes_v;
-	totflops = c->scalarflops + c->vectorflops;
 
 	fputc('{', fd);
 	json_push();
 
 	json_obj_open(fd, &f, "moved_bytes");
-		{ int h = 1; json_int(fd,&h,"total",totbytes); json_int(fd,&h,"scalar",c->moved_bytes_s); json_int(fd,&h,"vector",c->moved_bytes_v); }
+		{ int h = 1; json_int(fd,&h,"scalar",c->moved_bytes_s); json_int(fd,&h,"vector",c->moved_bytes_v); }
 	json_obj_close(fd);
 
 	json_obj_open(fd, &f, "flops");
-		{ int h = 1; json_int(fd,&h,"total",totflops); json_int(fd,&h,"scalar",c->scalarflops); json_int(fd,&h,"vector",c->vectorflops); }
+		{ int h = 1; json_int(fd,&h,"scalar",c->scalarflops); json_int(fd,&h,"vector",c->vectorflops); }
 	json_obj_close(fd);
 
 	json_obj_open(fd, &f, "global_stats");
@@ -617,7 +564,6 @@ void print_counters_json(FILE * fd, rave_counters * c){
 	json_num(fd, &g, "avg_vl_bits", safe_div(c->vl_accumulated_b, vecinstr));
 	json_num(fd, &g, "avg_lmul", safe_div(c->lmul_accumulated, vecinstr));
 	json_num(fd, &g, "avg_occupancy", safe_div(c->occupancy_accumulated, vecinstr));
-	json_int(fd, &g, "vlen_bits", RAVE_VLMAX);
 	json_num(fd, &g, "avg_vlmax_elems", safe_div(c->VLMAX_accumulated, vecinstr));
 	json_int(fd, &g, "tu_effective", c->tu_count);
 	json_int(fd, &g, "ta_effective", c->ta_count);
@@ -637,7 +583,6 @@ void print_counters_json(FILE * fd, rave_counters * c){
 	g = 1;
 	json_obj_open(fd, &g, "scalar");
 		{ int h = 1;
-		  json_int(fd,&h,"total",c->RAW_deps + c->WAR_deps + c->WAW_deps);
 		  json_int(fd,&h,"raw",c->RAW_deps);
 		  json_int(fd,&h,"waw",c->WAW_deps);
 		  json_int(fd,&h,"war",c->WAR_deps); }
@@ -647,7 +592,6 @@ void print_counters_json(FILE * fd, rave_counters * c){
 		  double vraw = dependency_count(c->VRAW_deps);
 		  double vwaw = dependency_count(c->VWAW_deps);
 		  double vwar = dependency_count(c->VWAR_deps);
-		  json_int(fd, &h, "total", vraw + vwar + vwaw);
 		  print_dep_vector_json(fd, &h, "raw", vraw, c->avg_VRAW_deps, c->VRAW_deps);
 		  print_dep_vector_json(fd, &h, "waw", vwaw, c->avg_VWAW_deps, c->VWAW_deps);
 		  print_dep_vector_json(fd, &h, "war", vwar, c->avg_VWAR_deps, c->VWAR_deps);
@@ -725,12 +669,10 @@ void print_counters_json(FILE * fd, rave_counters * c){
 	}
 	json_obj_close(fd);
 
-	json_obj_open(fd, &f, "instructions_previous_version");
+	json_obj_open(fd, &f, "vector_summary");
 	g = 1;
-	json_int(fd, &g, "total", totinstr);
 	json_int(fd, &g, "scalar", c->scalar_instr);
 	json_int(fd, &g, "vsetvl", c->vsetvl_instr);
-	json_int(fd, &g, "vector", vecinstr);
 	json_arr_open(fd, &g, "sew");
 	{
 		int ef = 1;
@@ -740,7 +682,7 @@ void print_counters_json(FILE * fd, rave_counters * c){
 		}
 	}
 	json_arr_close(fd);
-	json_obj_close(fd);     /* cierra "instructions_previous_version" */
+	json_obj_close(fd);     /* cierra "vector_summary" */
 
 	json_pop();             /* cierra "counters" */
 	json_indent(fd);
@@ -787,7 +729,7 @@ void print_instr_tree_json(FILE * fd, int * first, rave_counters * counters){
 	double cat_tot[RAVE_VINSTR_NCAT];
 	int inner = 1;
 	vinstr_totals(counters, instr_tot, cat_tot);
-	/* Las estadisticas de siempre viven en counters.instructions_previous_version;
+	/* Las estadisticas agregadas y por SEW viven en counters.vector_summary;
 	 * el recuento por instruccion del listado va aqui, en "instructions". */
 	json_obj_open(fd, first, "instructions");
 	for (int cat = 0; cat < RAVE_VINSTR_NCAT; ++cat)

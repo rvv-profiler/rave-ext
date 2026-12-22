@@ -420,8 +420,8 @@ static void json_region(FILE * fd, int id, region_t * region, rave_counters * co
 	json_key_only(fd, &f, "counters");
 	print_counters_json(fd, counters);
 	/* Contadores por instruccion con los niveles de "docs/rvv instr.md":
-	 * van en el objeto "instructions" de la region (las estadisticas de
-	 * siempre se quedan en counters.instructions_previous_version). */
+	 * van en el objeto "instructions" de la region (el resumen escalar/vsetvl
+	 * y por SEW va en counters.vector_summary). */
 	print_instr_tree_json(fd, &f, counters);
 	json_pop();
 	json_indent(fd);
@@ -471,7 +471,7 @@ void print_region_json(FILE * fd, int accumulate){
 	fputc('{', fd);
 	json_push();
 	json_str(fd, &first, "generator", "RAVE");
-	json_str(fd, &first, "schema_version", "2.0.1");
+	json_str(fd, &first, "schema_version", "3.0.0");
 	json_str(fd, &first, "binary", BINARY_NAME);
 	json_int(fd, &first, "vlen_bits", RAVE_VLMAX);
 	json_bool(fd, &first, "trace_extended", TRACE_EXTENDED);

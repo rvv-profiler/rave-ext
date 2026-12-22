@@ -278,8 +278,9 @@ def check_invariants(doc):
     for index, region in enumerate(regions):
         where = f"regions[{index}] ({region.get('name')})"
         counters = region.get("counters") or {}
-        inst = counters.get("instructions_previous_version") or {}
+        inst = counters.get("vector_summary") or counters.get("instructions_previous_version") or {}
 
+        sew_blocks = inst.get("sew") or []
         if {"total", "scalar", "vsetvl", "vector"} <= set(inst):
             if not _close(inst["total"], inst["scalar"] + inst["vsetvl"] + inst["vector"],
                           terms=3, accumulate=accumulate):
@@ -287,7 +288,6 @@ def check_invariants(doc):
                               f"scalar+vsetvl+vector "
                               f"({inst['scalar'] + inst['vsetvl'] + inst['vector']})")
 
-        sew_blocks = inst.get("sew") or []
         if "vector" in inst and sew_blocks:
             sew_instr = sum(block.get("instr", 0) for block in sew_blocks)
             if not _close(inst["vector"], sew_instr, terms=len(sew_blocks),
@@ -327,7 +327,12 @@ def check_invariants(doc):
         counted = instruction_counters(region)
         if counted:
             total_counted = sum(counted.values())
-            expected = inst.get("total", 0) - inst.get("scalar", 0)
+            vec_instr = inst.get("vector")
+            if vec_instr is None:
+                vec_instr = sum(block.get("instr", 0) for block in sew_blocks)
+            expected = (inst.get("total") - inst.get("scalar", 0)
+                        if "total" in inst
+                        else inst.get("vsetvl", 0) + vec_instr)
             if total_counted > expected and not accumulate:
                 errors.append(f"{where}: suma de los contadores por instruccion "
                               f"({total_counted}) > total - scalar ({expected})")
@@ -358,13 +363,19 @@ def summarize(doc):
     for index, region in enumerate(doc.get("regions") or []):
         counters = region.get("counters") or {}
         stats = counters.get("global_stats") or {}
-        inst = counters.get("instructions_previous_version") or {}
+        inst = counters.get("vector_summary") or counters.get("instructions_previous_version") or {}
+        sew_blocks = inst.get("sew") or []
+        vec_instr = inst.get("vector")
+        if vec_instr is None:
+            vec_instr = sum(b.get("instr", 0) for b in sew_blocks)
+        mb = counters.get("moved_bytes") or {}
+        moved_tot = mb.get("total", (mb.get("scalar", 0) or 0) + (mb.get("vector", 0) or 0))
         occupancy = stats.get("avg_occupancy")
         occupancy_txt = f"{occupancy * 100:.2f}%" if isinstance(occupancy, (int, float)) else "n/a"
         lines.append(
             f"[{index}] {region.get('name')}: executions={region.get('executions')} "
-            f"moved_bytes={_get(counters, 'moved_bytes.total'):.0f} "
-            f"vec_instr={inst.get('vector')} "
+            f"moved_bytes={moved_tot:.0f} "
+            f"vec_instr={vec_instr} "
             f"avg_vl={stats.get('avg_vl_elems')} occupancy={occupancy_txt}"
         )
         for block in inst.get("sew") or []:
@@ -408,12 +419,20 @@ def dump(doc):
     for index, region in enumerate(doc.get("regions") or []):
         lines.append(f"region[{index}] name={region.get('name')} "
                      f"nesting={region.get('nesting')} parent={region.get('parent')}")
-        instructions = (region.get("counters") or {}).get(
+        counters = region.get("counters") or {}
+        instructions = counters.get("vector_summary") or counters.get(
             "instructions_previous_version") or {}
-        lines.append(f"  instructions: total={instructions.get('total')} "
+        sew_blocks = instructions.get("sew") or []
+        vec_instr = instructions.get("vector")
+        if vec_instr is None:
+            vec_instr = sum(b.get("instr", 0) for b in sew_blocks)
+        tot_instr = instructions.get("total")
+        if tot_instr is None:
+            tot_instr = (instructions.get("scalar", 0) or 0) + (instructions.get("vsetvl", 0) or 0) + vec_instr
+        lines.append(f"  instructions: total={tot_instr} "
                      f"scalar={instructions.get('scalar')} "
                      f"vsetvl={instructions.get('vsetvl')} "
-                     f"vector={instructions.get('vector')}")
+                     f"vector={vec_instr}")
         for block in instructions.get("sew") or []:
             kinds = block.get("elems_by_kind") or {}
             mem = kinds.get("memory")

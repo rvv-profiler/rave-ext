@@ -31,6 +31,13 @@ CFLAGS=-O3 -Wall -Wno-unused-parameter -Werror -fPIC -g
 ifeq ($(PEDANTIC),1) 
   CFLAGS += -Wextra -Wpedantic -Wshadow #-Wconversion
 endif
+NO_LEGACY ?= 0
+ifeq ($(LEGACY),1)
+  NO_LEGACY = 0
+endif
+ifeq ($(NO_LEGACY),1)
+  CFLAGS += -DRAVE_NO_LEGACY
+endif
 CFLAGS+= `pkg-config --cflags glib-2.0`
 
 LIBDIR=$(BUILD_DIR)/qemu-rave/RVV-$(RVV)/lib
@@ -60,6 +67,10 @@ write_pcf_1_0.o
 QEMU_DIR=./downloads/qemu-rvv-1_0
 OBJDIR=$(RAVE_DIR)/obj/rvv10
 CFLAGS += -DRVV_10
+endif
+
+ifeq ($(NO_LEGACY),1)
+  OBJDIR := $(OBJDIR)_ext
 endif
 
 ISA_FOLDER=rvv

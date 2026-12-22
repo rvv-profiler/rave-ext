@@ -27,7 +27,7 @@ COMMAND?=all
 
 TARGETS := $(TARGETS_RV) 
 
-.PHONY: $(TARGETS)
+.PHONY: $(TARGETS) rave_extended
 all: $(TARGETS) 
 
 help: ;
@@ -49,6 +49,9 @@ LLVM: ;
 
 RAVE: QEMU ELFUTILS $(LLVM_DEP) SYSROOT
 	make -f makefiles/make_RAVE.mk $(COMMAND) BUILD_DIR=$(BUILD_DIR) RVV=$(RVV) LLVM_DIR=$(LLVM_DIR)
+
+rave_extended: QEMU ELFUTILS $(LLVM_DEP) SYSROOT
+	make -f makefiles/make_RAVE.mk $(COMMAND) BUILD_DIR=$(BUILD_DIR) RVV=$(RVV) LLVM_DIR=$(LLVM_DIR) NO_LEGACY=1
 
 PARALLEL: LLVM
 	make -f makefiles/make_PARALLEL.mk $(COMMAND) BUILD_DIR=$(BUILD_DIR) LLVM_DIR=$(LLVM_DIR)

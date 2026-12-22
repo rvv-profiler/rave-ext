@@ -62,7 +62,7 @@ CONS_LABELS = {
 PROD_KEYS = ["load", "int_arith", "fp_arith", "fused", "permutation", "reduction", "mask", "scalar_to_vector"]
 CONS_KEYS = ["store", "int_arith", "fp_arith", "fused", "permutation", "reduction", "mask", "vector_to_scalar"]
 
-HIST_BINS = ["1", "2", "3", "4", "5-8", "9-16", "17-32", ">32"]
+HIST_BINS = ["1", "2", "3", "4", "5-8", "9-16", "17-32", "33-64", ">64"]
 CDF_POINTS = [1, 2, 4, 8, 16, 32, 64]
 
 
@@ -131,17 +131,20 @@ def extract_cdf(dep_obj):
         b5_8 = hist.get("5-8", 0)
         b9_16 = hist.get("9-16", 0)
         b17_32 = hist.get("17-32", 0)
-        
+        b33_64 = hist.get("33-64", 0)
+        b_gt64 = hist.get(">64", hist.get(">32", 0))
+
         c1 = b1
         c2 = c1 + b2
         c4 = c2 + b3 + b4
         c8 = c4 + b5_8
         c16 = c8 + b9_16
         c32 = c16 + b17_32
-        
-        total = count if count > 0 else (c32 + hist.get(">32", 0))
+        c64 = c32 + b33_64
+
+        total = count if count > 0 else (c64 + b_gt64)
         if total > 0:
-            return [(c / total) * 100.0 for c in [c1, c2, c4, c8, c16, c32, total]]
+            return [(c / total) * 100.0 for c in [c1, c2, c4, c8, c16, c32, c64]]
         return [0.0] * len(CDF_POINTS)
 
     return None
@@ -165,10 +168,14 @@ def extract_percentiles(dep_obj):
     
     bin_low  = [1.0, 2.0, 3.0, 4.0, 5.0,  9.0, 17.0, 33.0, 65.0]
     bin_high = [1.0, 2.0, 3.0, 4.0, 8.0, 16.0, 32.0, 64.0, 128.0]
-    bin_keys = ["1", "2", "3", "4", "5-8", "9-16", "17-32", ">32"]
-    
-    counts = [hist.get(b, 0) for b in bin_keys]
-    cnt_arr = counts[:7] + [counts[7] * 0.5, counts[7] * 0.5] if len(counts) >= 8 else counts
+    base_keys = ["1", "2", "3", "4", "5-8", "9-16", "17-32"]
+
+    counts = [hist.get(b, 0) for b in base_keys]
+    if "33-64" in hist or ">64" in hist:
+        cnt_arr = counts + [hist.get("33-64", 0), hist.get(">64", 0)]
+    else:
+        gt32 = hist.get(">32", 0)
+        cnt_arr = counts + [gt32 * 0.5, gt32 * 0.5]
     total = sum(cnt_arr)
     if total <= 0:
         return 0.0, 0.0, 0.0
@@ -211,6 +218,8 @@ def compute_avg_deps_per_window(dep_obj, num_instr, windows):
         "5-8": 6.5,
         "9-16": 12.5,
         "17-32": 24.5,
+        "33-64": 48.5,
+        ">64": 96.0,
         ">32": 48.0
     }
 
@@ -744,8 +753,9 @@ def plot_fig_4_1(region_name, benchmark_name, counters, region_dir):
     Panel A: Eventos por cada 1.000 instrucciones vectoriales (apilado horizontal).
     Panel B: Ratio de elementos activos que consumen escalar difundido (%).
     """
-    sew_list = counters.get("instructions_previous_version", {}).get("sew", [])
-    vec_instr = counters.get("instructions_previous_version", {}).get("vector", 0)
+    vsum = counters.get("vector_summary") or counters.get("instructions_previous_version") or {}
+    sew_list = vsum.get("sew", [])
+    vec_instr = vsum.get("vector", sum(s.get("instr", 0) for s in sew_list))
     if not sew_list or vec_instr <= 0:
         return False
 
@@ -813,8 +823,9 @@ def plot_fig_4_2(region_name, benchmark_name, counters, region_dir):
     Panel A: Frecuencia ISA (instrucciones por cada 1.000 instrucciones vectoriales).
     Panel B: Volumen estimado (bytes leídos y escritos en VRF por op aritmética útil).
     """
-    sew_list = counters.get("instructions_previous_version", {}).get("sew", [])
-    vec_instr = counters.get("instructions_previous_version", {}).get("vector", 0)
+    vsum = counters.get("vector_summary") or counters.get("instructions_previous_version") or {}
+    sew_list = vsum.get("sew", [])
+    vec_instr = vsum.get("vector", sum(s.get("instr", 0) for s in sew_list))
     if not sew_list or vec_instr <= 0:
         return False
 
@@ -877,7 +888,8 @@ def plot_fig_4_3(region_name, benchmark_name, counters, region_dir):
              - Elementos desactivados por máscara por mu / total destino
              - Elementos activos escritos normalmente / total destino).
     """
-    sew_list = counters.get("instructions_previous_version", {}).get("sew", [])
+    vsum = counters.get("vector_summary") or counters.get("instructions_previous_version") or {}
+    sew_list = vsum.get("sew", [])
     if not sew_list:
         return False
 
@@ -1022,10 +1034,11 @@ def process_json_file(file_path, base_out_dir, allowed_regions="GLOBAL_REGION"):
         deps = counters.get("dependencies", {})
         vec_deps = deps.get("vector", {})
 
-        prev_instr = counters.get("instructions_previous_version", {})
-        vec_instr = int(prev_instr.get("vector", 0))
-        total_instr = int(prev_instr.get("total", 0))
-        total_deps = vec_deps.get("total", 0)
+        vsum = counters.get("vector_summary") or counters.get("instructions_previous_version") or {}
+        sew_list = vsum.get("sew", [])
+        vec_instr = int(vsum.get("vector", sum(s.get("instr", 0) for s in sew_list)))
+        total_instr = int(vsum.get("total", vsum.get("scalar", 0) + vsum.get("vsetvl", 0) + vec_instr))
+        total_deps = vec_deps.get("total", sum((vec_deps.get(k) or {}).get("count", 0) for k in ("raw", "waw", "war")))
 
         # Si no tiene ni dependencias vectoriales ni instrucciones vectoriales, saltar
         if vec_instr == 0 and total_deps == 0:
