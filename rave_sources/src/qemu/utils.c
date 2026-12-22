@@ -91,7 +91,7 @@ int64_t get_xreg(thread_state_t * state, int reg){
 }
 char * get_vreg(thread_state_t * state, int reg, int vlB){
 	if (vlB <= 0) return NULL;
-	int nregs = (vlB*8 + RAVE_VLMAX - 1) / RAVE_VLMAX; //Ceiling division
+	int nregs = (vlB*8 + RAVE_VLEN - 1) / RAVE_VLEN; //Ceiling division
 	size_t alloc_sz = ((vlB + 7) / 8) * 8;
 	char * values = aligned_alloc(8, alloc_sz);
 	int idx = 0;
@@ -101,7 +101,7 @@ char * get_vreg(thread_state_t * state, int reg, int vlB){
         GByteArray *buf = g_byte_array_new();
         qemu_plugin_read_register(desc->handle, buf);
         //Read until enough bytes read (idx<vlB) or overflowed register (i<vlmax)
-        for(int i=0; idx<vlB && i<(RAVE_VLMAX/8); ++i) values[idx++] = buf->data[i];
+        for(int i=0; idx<vlB && i<(RAVE_VLEN/8); ++i) values[idx++] = buf->data[i];
         g_byte_array_unref(buf);
 	}
 

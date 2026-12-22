@@ -180,7 +180,7 @@ void rave_exit()
 				open_file(&FD_NEWPRV, namebuff);
 				write_prv(FD_NEWPRV, mpi_size, N_THREADS_all, N_PIPELINES); // write header
 				trace_row(FD_PRV,0, 0, SCALAR_ROW, 0);
-				trace_event_value(FD_PRV,event_VLEN,RAVE_VLMAX);
+				trace_event_value(FD_PRV,event_VLEN,RAVE_VLEN);
 				trace_event_value(FD_PRV,event_ELEN,RAVE_ELEN);
 
 #define PRV_BUFFSIZE 2048
@@ -267,11 +267,11 @@ void rave_init(int argc, char **argv){
 	base = -1;
 
 
-	char * RAVE_VLEN = getenv("RAVE_VLEN");
+	char * env_vlen = getenv("RAVE_VLEN");
 #if defined(RVV_07) || defined(RVV_10)
-	RAVE_VLMAX = RAVE_VLEN==NULL? 16384 : atoi(RAVE_VLEN);
+	RAVE_VLEN = env_vlen==NULL? 16384 : atoi(env_vlen);
 #elif defined(X86_64)
-	RAVE_VLMAX = RAVE_VLEN==NULL? 512 : atoi(RAVE_VLEN);
+	RAVE_VLEN = env_vlen==NULL? 512 : atoi(env_vlen);
 #endif
 
 	parallel_region.master_thread = -1;
@@ -485,7 +485,7 @@ void rave_init(int argc, char **argv){
 		if (PRINT_PRV){
 			write_prv(FD_PRV, 1, &expected_threads, N_PIPELINES);
 			trace_row(FD_PRV, 0, 0, SCALAR_ROW, 0);
-			trace_event_value(FD_PRV,event_VLEN,RAVE_VLMAX);
+			trace_event_value(FD_PRV,event_VLEN,RAVE_VLEN);
 			trace_event_value(FD_PRV,event_ELEN,RAVE_ELEN);
 		}
 

@@ -28,7 +28,7 @@ char PRINT_CALLTRACE = 0;
 char PRINT_PRV = 0;
 int MUSA;
 int RAVE_ELEN = 64;
-int RAVE_VLMAX = 0;
+int RAVE_VLEN = 0;
 char TRACE_INDEXES = 0;
 char OTHER_CHILDS = 0;
 
@@ -78,7 +78,7 @@ void restart_trace(){
 		if (N_THREADS > expected_threads) expected_threads = N_THREADS;
 		write_prv(FD_PRV, 1, &expected_threads, N_PIPELINES); 
 		trace_row(FD_PRV,0, 0, SCALAR_ROW, 0);
-		trace_event_value(FD_PRV,event_VLEN,RAVE_VLMAX);
+		trace_event_value(FD_PRV,event_VLEN,RAVE_VLEN);
 		trace_event_value(FD_PRV,event_ELEN,RAVE_ELEN);
 	}
 	//restart global region

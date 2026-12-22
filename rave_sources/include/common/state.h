@@ -25,7 +25,7 @@ extern char PRINT_CALLTRACE;
 extern char PRINT_PRV;
 extern int MUSA;
 extern int RAVE_ELEN;
-extern int RAVE_VLMAX;
+extern int RAVE_VLEN;
 extern char TRACE_INDEXES;
 extern char OTHER_CHILDS;
 extern char REGIONS_ENABLED;

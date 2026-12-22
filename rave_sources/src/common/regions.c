@@ -473,7 +473,7 @@ void print_region_json(FILE * fd, int accumulate){
 	json_str(fd, &first, "generator", "RAVE");
 	json_str(fd, &first, "schema_version", "3.0.0");
 	json_str(fd, &first, "binary", BINARY_NAME);
-	json_int(fd, &first, "vlen_bits", RAVE_VLMAX);
+	json_int(fd, &first, "vlen_bits", RAVE_VLEN);
 	json_bool(fd, &first, "trace_extended", TRACE_EXTENDED);
 	json_bool(fd, &first, "accumulate_regions", accumulate);
 	json_int(fd, &first, "region_count", track_regions.total_regions);

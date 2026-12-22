@@ -79,7 +79,7 @@ void inst_trace_init(uint32_t session_id) {
 
 	uint32_t hdr[4] = {
 		INST_TRACE_BIN_MAGIC,
-		((uint32_t)REC_HEADER << 24) | ((INST_TRACE_BIN_VERSION & 0xFFU) << 16) | ((uint32_t)RAVE_VLMAX & 0xFFFFU),
+		((uint32_t)REC_HEADER << 24) | ((INST_TRACE_BIN_VERSION & 0xFFU) << 16) | ((uint32_t)RAVE_VLEN & 0xFFFFU),
 		(((uint32_t)RAVE_ELEN & 0xFFU) << 24) | (0U << 16) | (INST_TRACE_INIT_VTYPE & 0xFFFFU),
 		session_id
 	}; 

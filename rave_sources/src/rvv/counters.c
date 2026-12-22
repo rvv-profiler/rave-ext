@@ -50,7 +50,7 @@ void print_counters_human(FILE * fd, rave_counters * counters){
         indent(fd,--level,0); fprintf(fd,"Global stats: "); fprintf(fd,"\n");
         indent(fd,++level,0); fprintf(fd,"Average VL: "); P_NUMBER(fd, "%.2f", avg_vl); fprintf(fd, " [avg: "); P_VL(fd, "%.0f", avg_vlb); fprintf(fd, " bits]"); fprintf(fd,"\n");
         indent(fd,  level,0); fprintf(fd,"Average LMUL: "); P_NUMBER(fd, "%.2f", avg_lmul); fprintf(fd,"\n");
-        indent(fd,  level,0); fprintf(fd,"Average occupancy: "); P_NUMBER(fd, "%.4f", avg_occ); PERCENTAGE(fd, avg_occ, 1.0, ' '); fprintf(fd, "[VLEN: "); P_VL(fd, "%i", RAVE_VLMAX); fprintf(fd, " bits; avg VLMAX: "); P_VL(fd, "%.0f", counters->VLMAX_accumulated/vecinstr); fprintf(fd, " elems]"); fprintf(fd,"\n");
+        indent(fd,  level,0); fprintf(fd,"Average occupancy: "); P_NUMBER(fd, "%.4f", avg_occ); PERCENTAGE(fd, avg_occ, 1.0, ' '); fprintf(fd, "[VLEN: "); P_VL(fd, "%i", RAVE_VLEN); fprintf(fd, " bits; avg VLMAX: "); P_VL(fd, "%.0f", counters->VLMAX_accumulated/vecinstr); fprintf(fd, " elems]"); fprintf(fd,"\n");
         indent(fd,  level,0); fprintf(fd,"tu/ta effective vector instructions: "); P_NUMBER(fd, "%.0f", counters->tu_count); fprintf(fd, " / "); P_NUMBER(fd, "%.0f", counters->ta_count); fprintf(fd, "\n");
         indent(fd,  level,1); fprintf(fd,"Unique vector registers: "); P_NUMBER(fd, "%.0f", unique_vector_registers); fprintf(fd,"\n");
         //Print dependences

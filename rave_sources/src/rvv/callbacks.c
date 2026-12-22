@@ -776,32 +776,32 @@ static void accumulate_counters(thread_state_t * state, profile_t * loop_profile
             }
             #endif
 
-            double effective_vl = (vl * real_sew_bits)>(RAVE_VLMAX * real_lmul) ? RAVE_VLMAX * real_lmul : (vl * real_sew_bits);
+            double effective_vl = (vl * real_sew_bits)>(RAVE_VLEN * real_lmul) ? RAVE_VLEN * real_lmul : (vl * real_sew_bits);
             state->accum_counters.vl_accumulated_b += effective_vl; // Acumulación de VL en bits
-            state->accum_counters.VLMAX_accumulated += RAVE_VLMAX*real_lmul/real_sew_bits; // Acumulación de VLMAX para avg
+            state->accum_counters.VLMAX_accumulated += RAVE_VLEN*real_lmul/real_sew_bits; // Acumulación de VLMAX para avg
             state->accum_counters.lmul_accumulated += real_lmul;
 
             int mcat = movement_category_for(instr);
             if (mcat >= 0) {
                 int nreads = 0, nwrites = 0;
                 // Calcular el número de bytes que se leen y escriben en la memoria de registros vectoriales
-                double bytes = (double)(RAVE_VLMAX * real_lmul) / 8.0;
+                double bytes = (double)(RAVE_VLEN * real_lmul) / 8.0;
                 count_vector_operands(instr, &nreads, &nwrites);
                 state->accum_counters.movement_instr[mcat][sew] += 1.0;
                 state->accum_counters.movement_vrf_read[mcat][sew] += bytes * nreads;
                 state->accum_counters.movement_vrf_write[mcat][sew] += bytes * nwrites;
             }
 
-            if(effective_vl < real_lmul*RAVE_VLMAX) {
+            if(effective_vl < real_lmul*RAVE_VLEN) {
                 if(ta)
                     state->accum_counters.ta_count++;
                 else
                     state->accum_counters.tu_count++;
             }
-            double occupancy = (RAVE_VLMAX * real_lmul > 0) ? effective_vl / (RAVE_VLMAX * real_lmul) : 0;
+            double occupancy = (RAVE_VLEN * real_lmul > 0) ? effective_vl / (RAVE_VLEN * real_lmul) : 0;
             state->accum_counters.occupancy_accumulated += occupancy;
 
-            double vlmax_elems = RAVE_VLMAX * real_lmul / real_sew_bits;
+            double vlmax_elems = RAVE_VLEN * real_lmul / real_sew_bits;
             if (has_vector_dest) {
                 if (ta) ++state->accum_counters.policy_ta_instr[sew];
                 else    ++state->accum_counters.policy_tu_instr[sew];
@@ -1128,14 +1128,14 @@ void insn_exec(thread_state_t * state, instr_data * instr){
 #ifndef RVV_07
 			if ((((instr->instr32>>20)&0xFF) == 0x28)){
 				sew = 0; //sew: 1 byte (8 bits)
-				vl = RAVE_VLMAX / 8; //vl
+				vl = RAVE_VLEN / 8; //vl
 			}
 		}else if ( ((instr->instr32&0x7F)==0x57) && (((instr->instr32>>26)&0x3F)==0x27) && (((instr->instr32>>12)&0x07)==0x03)) {
 			//Whole register move
 			int NFIELDS = (instr->instr32>>15)&0x1F;
 			lmul = NFIELDS==7?3 : NFIELDS==3?2 : NFIELDS==1?1 : 0;
 			sew = 0; //sew: 1 byte (8 bits)
-			vl = RAVE_VLMAX / 8; //vl
+			vl = RAVE_VLEN / 8; //vl
 #endif
 		}
 	}else if (is_type(instr->type, T_VSETVL)){
@@ -1165,7 +1165,7 @@ void insn_exec(thread_state_t * state, instr_data * instr){
 #endif        
 
 		double lmul_real = (!new_vill && lmul < 4) ? (double)(1 << lmul) : ((!new_vill && lmul > 4) ? 1.0 / (double)(1 << (8 - lmul)) : 0.0);
-		uint64_t new_vlmax = (!new_vill && lmul_real > 0) ? (uint64_t)((RAVE_VLMAX * lmul_real) / (double)(8ULL << sew)) : 0;
+		uint64_t new_vlmax = (!new_vill && lmul_real > 0) ? (uint64_t)((RAVE_VLEN * lmul_real) / (double)(8ULL << sew)) : 0;
 		if (new_vlmax == 0) {
 			new_vill = true;
 		}
@@ -1215,13 +1215,13 @@ void insn_exec(thread_state_t * state, instr_data * instr){
 			// Update VLEN bins (VLEN_iter[6])
 			if (new_vl > 0 && lmul_real > 0) {
 				for(int i = 0; i < 6; i++) {
-					if(RAVE_VLMAX > VLEN_BINS[i]) {
+					if(RAVE_VLEN > VLEN_BINS[i]) {
 						double active_bits = ((double)new_vl * (8ULL << sew)) / lmul_real;
 						state->accum_counters.VLEN_iter[i] += ceil(active_bits / VLEN_BINS[i]);
 						continue;
 					}
 
-					if(((counter * RAVE_VLMAX) % VLEN_BINS[i]) == 0) {
+					if(((counter * RAVE_VLEN) % VLEN_BINS[i]) == 0) {
 						state->accum_counters.VLEN_iter[i] += 1.0;
 					}
 				}
