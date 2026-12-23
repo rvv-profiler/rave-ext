@@ -1138,30 +1138,41 @@ void insn_exec(thread_state_t * state, instr_data * instr){
 			vl = RAVE_VLEN / 8; //vl
 #endif
 		}
-	}else if (is_type(instr->type, T_VSETVL)){
+	} else if (is_type(instr->type, T_VSETVL)){
 		typedef struct {
+            // Used to check the previous AVL value and thus be able to detect if we are in the same loop or not.
 			uint64_t avl;
 			uint64_t vlmax;
 			uint64_t vl_set;
+            // Number of iterations of this loop.
 			uint32_t counter;
 		} vset_info_t;
 
-		int src1 = (instr->instr32>>15)&0x1F;
 		bool is_vsetivli = (((instr->instr32 >> 30) & 0x03) == 0x03);
 		bool is_vsetvl   = (((instr->instr32 >> 30) & 0x03) == 0x02);
-		bool is_vtype_only = (!is_vsetivli && instr->src1_d == 0 && instr->dst_d == 0);
+        // Basicly, if this vsetvl* instruction is only setting vtype.
+		bool is_vtype_only = (!is_vsetivli && instr->src1_d == 0 && instr->dst_d == 0); 
+        // If we got rdst = x0 & src != x0, then we'll not be setting vl, but we'll take into account though.
 
+        /**
+         * vsetvl:   vtype = rs2
+         * vsetivli: vtype = zimm[9:0] (instr[29:20])
+         * vsetvli:  vtype = zimm[10:0] (instr[30:20])
+         */
 		uint64_t new_vtype = is_vsetivli ? ((instr->instr32 >> 20) & 0x3FF) :
 		                     is_vsetvl ? (uint64_t)get_xreg(state, (instr->instr32 >> 20) & 0x1F) :
 		                                   ((instr->instr32 >> 20) & 0x7FF);
+
 #ifdef RVV_07
 		sew = (new_vtype >> 2) & 0x7;
 		lmul = new_vtype & 0x3;
-		bool new_vill = ((new_vtype & ~0x7FULL) != 0) || (sew >= SEWS);
+        /** vill is not in the instruction, neither in rs2. It is a derived value from the vtype. */
+		bool new_vill = (sew >= SEWS);
 #else
 		sew = (new_vtype >> 3) & 0x7;
 		lmul = new_vtype & 0x7;
-		bool new_vill = ((new_vtype & ~0xFFULL) != 0) || (lmul == 4) || (sew >= SEWS);
+        /** vill is not in the instruction, neither in rs2. It is a derived value from the vtype. */
+		bool new_vill = (lmul == 4) || (sew >= SEWS);
 #endif        
 
 		double lmul_real = (!new_vill && lmul < 4) ? (double)(1 << lmul) : ((!new_vill && lmul > 4) ? 1.0 / (double)(1 << (8 - lmul)) : 0.0);
@@ -1169,61 +1180,92 @@ void insn_exec(thread_state_t * state, instr_data * instr){
 		if (new_vlmax == 0) {
 			new_vill = true;
 		}
+        // vsetivli
+		if (is_vsetivli) { 
+			rvl = (uint64_t) (instr->instr32>>15)&0x1F; // Bits [19:15] from vsetvli: uimm (AVL)
 
-		if (is_vsetivli){ // vsetivli
-			rvl = (uint64_t)src1;
-		}else{                                    // vsetvl*
+		} else { // vsetvl*
+            int src1 = (instr->instr32>>15)&0x1F;       // Bits [19:15] from vsetvli: rs1 (AVL reg)
 			rvl = (uint64_t)get_xreg(state,src1); 
 		}
 
 		uint64_t new_vl = 0;
 		if (!new_vill) {
-			if (is_vsetivli) {
+            if (is_vtype_only){
+                // If we are only setting vtype, then we keep the current vl, obviously, if it is less than the new vlmax.
+                new_vl = (vl <= new_vlmax) ? vl : new_vlmax; 
+            } else if (is_vsetivli || instr->src1_d != 0) {
+                // Common case.
 				new_vl = (rvl <= new_vlmax) ? rvl : new_vlmax;
-			} else if (src1 == 0) {
-				int rd = (int)((instr->instr32 >> 7) & 0x1F);
-				new_vl = (rd == 0) ? ((vl <= new_vlmax) ? vl : new_vlmax) : new_vlmax;
 			} else {
-				new_vl = (rvl <= new_vlmax) ? rvl : new_vlmax;
+                /**
+                 * If rs1 is x0, then the vpu would set vl to the maximum possible value (VLMAX) for the given vtype.
+                 * This is a special case for vsetvl, where the user wants to set vl to the maximum value allowed
+                 * by the current vtype.
+                 * 
+                 * However, on the other hand, if dst is x0 too, then the vl would keep its current value.
+                 */
+				new_vl = (instr->dst_d == 0) ? ((vl <= new_vlmax) ? vl : new_vlmax) : new_vlmax;
 			}
 		}
-		double rvl_bytes = (!new_vill) ? (double)rvl * (double)(1ULL << sew) : 0.0; // As is int bytes.
-		if(!is_vtype_only && rvl != UINT64_MAX && !new_vill) state->accum_counters.rvl_accumulated_b += rvl_bytes;
 
-        trace_vtype = (uint16_t)((new_vtype & 0xFFULL) | (new_vill ? 0x100ULL : 0ULL));
-        trace_vl_b = new_vill ? 0 : (uint16_t)((new_vl * (1ULL << sew)) & 0x7FFFU);
+		double rvl_bytes = (!new_vill) ? (double)rvl * (double)(1ULL << sew) : 0.0; // As is int bytes.
+
+        /** Trace the vtype and vl values. Mainly for dyn registers for the trace-driven simulator. */
+        trace_vtype = (uint16_t)((new_vtype & 0xFFULL) | (new_vill ? 0x100ULL : 0ULL)); // 7:0 bits for vtype, 8th bit for vill.
+        trace_vl_b = new_vill ? 0 : (uint16_t)((new_vl * (1ULL << sew)) & 0x7FFFU); // 15:0 bits for vl in bytes
 
 		gpointer key = (gpointer)(uintptr_t)instr->PC;
 
-		/** The porpouse of this is to know which is the AVL needed for a given problem, thus, we 
+		/** 
+         * The porpouse of this is to know which is the AVL needed for a given problem, thus, we 
 		 * would like to avoid counting the cases in which there is not actual AVL. 
-		 * We assume that if rvl is UINT64_MAX, rs1 held -1 (requesting VLMAX).*/
-		if(rvl > 0 && rvl != UINT64_MAX){
+         * 
+         * Special vsetvl* cases:
+         * rd = x0, rs1 = x0: vl keeps its current value, no AVL is requested.
+         * rd != x0, rs1 = x0: vl is set to VLMAX, AVL is requested but not used.
+         * rd = x0, rs1 != x0: vl is set to min(AVL, VLMAX). Though it is not stored.
+         * rd != x0, rs1 != x0: vl is set to min(AVL, VLMAX).
+         */
+		if(!is_vtype_only && !new_vill && rvl > 0 && instr->src1_d != 0) {
 			vset_info_t *info = (vset_info_t *)g_hash_table_lookup(state->g_vset_instr, key);
-			bool is_continuation = (info != NULL) && (info->vlmax > 0) && (info->avl > info->vlmax) 
+            /** 
+             * To be a continuation of a stripminning loop it must have previous vset instruction, the
+             * previous AVL must be greater than the previous VLMAX, as otherwise it would mean that that
+             * loop has finished; and the current rvl must be equal to the previous AVL minus the previous 
+             * vl_set(should be vlmax), as otherwise it would mean that we are in a new loop invocation (requested
+             * vector length must be previous RVL - elements processed).
+             */
+			bool is_continuation = (info != NULL) && (info->avl > info->vlmax) 
                     && (rvl == (info->avl - info->vl_set));
 
 			uint32_t counter = 0;
 			if (!is_continuation) {
 				state->accum_counters.avl_accumulated_b += rvl_bytes; 
 				state->accum_counters.avl_instr++;
-				counter = 0; // We are in a new loop invocation.
 			} else {
-				counter = info->counter;
+				counter = info->counter;  
 			}
 
-			// Update VLEN bins (VLEN_iter[6])
+			/** 
+             * Update VLEN bins (VLEN_iter[6])
+             * Bins: 4096, 8192, 16384, 32768, 65536, 131072 bits
+             */
 			if (new_vl > 0 && lmul_real > 0) {
 				for(int i = 0; i < 6; i++) {
 					if(RAVE_VLEN > VLEN_BINS[i]) {
+                        /** As this loop would have been executed VLEN / VLEN_BINS[i] times. */
 						double active_bits = ((double)new_vl * (8ULL << sew)) / lmul_real;
 						state->accum_counters.VLEN_iter[i] += ceil(active_bits / VLEN_BINS[i]);
-						continue;
-					}
-
-					if(((counter * RAVE_VLEN) % VLEN_BINS[i]) == 0) {
-						state->accum_counters.VLEN_iter[i] += 1.0;
-					}
+					} else {
+                        /** 
+                         * More or less, like a mod operation. As this much of iterations would not have been
+                         * executed otherwise.
+                         */
+                        if (((counter * RAVE_VLEN) % VLEN_BINS[i]) == 0) {
+                            state->accum_counters.VLEN_iter[i] += 1.0;
+                        }
+                    }
 				}
 			}
 
@@ -1238,7 +1280,12 @@ void insn_exec(thread_state_t * state, instr_data * instr){
 				info->counter = counter + 1;
 			}
             
-		} else if(!is_vtype_only){
+		} else if(!new_vill && !is_vtype_only && instr->src1_d == 0){
+            /**
+             * If rs1 == x0 and rd != x0, then the user is requesting VLMAX. 
+             * We count this as a valid AVL request, but it would fill all the
+             * possible VLEN values.
+             */
 			if(new_vl > 0) {
 				for(int i = 0; i < 6; i++) {
 					state->accum_counters.VLEN_iter[i]++;

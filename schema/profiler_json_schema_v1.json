@@ -160,11 +160,6 @@
           "minimum": 0,
           "description": "Media de AVL en bytes (AVL*(SEW/8)) solicitada por vset* al inicio de bucles vectoriales (filtrando stripmining)."
         },
-        "avg_rvl_bytes": {
-          "type": "number",
-          "minimum": 0,
-          "description": "Media de RVL en bytes (RVL*(SEW/8)) solicitada en todas las instrucciones vset* sin filtrar stripmining."
-        },
         "avg_vl_bits": {
           "type": "number",
           "minimum": 0,

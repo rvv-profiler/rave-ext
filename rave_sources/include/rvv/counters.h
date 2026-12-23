@@ -121,7 +121,6 @@ struct rave_counters{
                 double VLMAX_accumulated;
                 double avl_accumulated_b; // In bits.
                 double avl_instr;
-                double rvl_accumulated_b; // In bits, weighted by stripmining iterations.
                 // To track the number of iterations that we'll be doing depending the VLEN we've got.
                 double VLEN_iter[6];      // 0: 4096, 1: 8.192, 2: 16.384, 3: 32.768, 4: 65.536, 5: 131.072.
                 /** We'll be using 3 bits to count the number of iterations that we've performed in state.h::g_vset_instr. 

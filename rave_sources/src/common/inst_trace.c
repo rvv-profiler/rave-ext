@@ -1,7 +1,3 @@
-/*********************************************************/
-// Copyright (C) 2026 Barcelona Supercomputing Center-Centro Nacional de Supercomputación
-// SPDX-License-Identifier: BSD-3-Clause
-/*********************************************************/
 #include "inst_trace.h"
 #include "threading.h"
 #include "state.h"
