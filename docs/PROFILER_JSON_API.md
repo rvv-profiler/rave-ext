@@ -16,7 +16,7 @@ Un JSON de un benchmark pequeño ocupa ~10 KB (pretty-printed, ~400 líneas).
 ```
 {
   "generator": "RAVE",          string  quién generó el fichero
-  "schema_version": "2.0.1",    string  versión semántica del esquema JSON
+  "schema_version": "3.0.0",    string  versión semántica del esquema JSON
   "binary": "bin/axpy_vector.exe" | null,
   "vlen_bits": 16384,           int     VLEN (bits) con el que se midió
   "trace_extended": true,       bool    si se tomaron las métricas extendidas
@@ -42,8 +42,8 @@ Cada `<region>`:
 }
 ```
 
-`counters` son las **estadísticas** (y dentro, `instructions_previous_version`,
-que es el bloque de recuentos de siempre); `instructions` son los **contadores
+`counters` son las **estadísticas** (y dentro, `vector_summary`,
+que es el resumen escalar/`vsetvl` y por SEW); `instructions` son los **contadores
 por instrucción**, con los mismos niveles que `docs/rvv instr.md`.
 
 Los binarios que no abren regiones explícitas producen **una sola región**:
@@ -80,22 +80,21 @@ entradas en `regions[]`.)
 
 ```
 counters
-├── moved_bytes      { total, scalar, vector }              bytes
-├── flops            { total, scalar, vector }              FLOPs
+├── moved_bytes      { scalar, vector }                     bytes
+├── flops            { scalar, vector }                     FLOPs
 ├── global_stats     (ver 1.2)
 ├── dependencies     (ver 1.3)
 ├── masked           (ver 1.6, solo con trace_extended)
 ├── memory_addresses (ver 1.5, solo si hubo indexadas)
-└── instructions_previous_version
-    ├── total, scalar, vsetvl, vector                       instrucciones
+└── vector_summary
+    ├── scalar, vsetvl                                      instrucciones
     └── sew: [ <bloque_sew> x4 ]   índice 0..3 = SEW 8, 16, 32, 64
 ```
 
-`instructions_previous_version.total = scalar + vsetvl + vector` y
-`vector = Σ sew[i].instr`.
+El total de instrucciones vectoriales se obtiene sumando `Σ sew[i].instr`, y
+el total de la región es `scalar + vsetvl + Σ sew[i].instr`.
 
-Aquí sólo hay **estadísticas y dependencias**; el nombre del bloque de
-instrucciones es el de la versión anterior del contrato. Los contadores por
+Aquí sólo hay **estadísticas y dependencias**. Los contadores por
 instrucción están en `region.instructions`, con los niveles del listado (ver
 **§1.4.1**).
 
@@ -105,11 +104,9 @@ instrucción están en `region.instructions`, con los niveles del listado (ver
 |---|---|---|
 | `avg_vl_elems` | elementos | media de VL (elementos) sobre las instrucciones vectoriales |
 | `avg_avl_bytes` | bytes | media de AVL en bytes (`AVL·(SEW/8)`) solicitada por `vset*` (filtrando stripmining) |
-| `avg_rvl_bytes` | bytes | media de RVL en bytes (`RVL·(SEW/8)`) solicitada en todas las instrucciones `vset*` (sin filtrar stripmining) |
 | `avg_vl_bits` | bits | media de `min(VL·SEW, VLEN·LMUL)` |
 | `avg_lmul` | factor | media de LMUL (1/8 … 8) |
 | `avg_occupancy` | ratio 0..1 | media de `min(VL·SEW, VLEN·LMUL) / (VLEN·LMUL)`; 1.0 = usa todo el datapath |
-| `vlen_bits` | bits | VLEN de la ejecución (duplica la raíz) |
 | `avg_vlmax_elems` | elementos | media de `VLEN·LMUL/SEW` |
 | `tu_effective` | nº instr | instrucciones con VL efectiva < VLMAX y política *tail-undisturbed* |
 | `ta_effective` | nº instr | ídem con política *tail-agnostic* |
@@ -120,11 +117,11 @@ instrucción están en `region.instructions`, con los niveles del listado (ver
 
 ```
 dependencies
-├── scalar { total, raw, waw, war }
-└── vector { total,
-            raw { count, avg_dist },
-            waw { count, avg_dist },
-            war { count, avg_dist } }
+├── scalar { raw, waw, war }
+└── vector { raw { count, avg_dist, histogram { 1, 2, 3, 4, 5-8, 9-16, 17-32, 33-64, >64 } },
+             waw { count, avg_dist, histogram { ... } },
+             war { count, avg_dist, histogram { ... } },
+             class_pairs, instruction_overlap, parallelism_available }
 ```
 
 `avg_dist` = distancia media **en instrucciones** entre la escritura y el uso
@@ -202,7 +199,7 @@ instrucción, agrupados con los mismos niveles que el listado
 {
   "id": 0,
   "name": "GLOBAL_REGION",
-  "counters": { "...": "estadísticas y dependencias (1.1) + instructions_previous_version (1.4)" },
+  "counters": { "...": "estadísticas y dependencias (1.1) + vector_summary (1.4)" },
   "instructions": {
     "configuration_setting": { "vsetvli_counter": 5 },
     "vector_loads_and_stores": {
@@ -319,7 +316,7 @@ cuelga de ahí, sin duplicados:
 | las máscaras | `Σ instructions.vector_mask.*` |
 | las instrucciones `vset*` | `prev.vsetvl` |
 
-(donde `prev` = `counters.instructions_previous_version`).
+(donde `prev` = `counters.vector_summary`).
 
 Lo que **no** tiene sentido es sumar entre sí los bloques de `counters`
 (`moved_bytes`, `flops`, `global_stats`, `dependencies`): son magnitudes distintas
@@ -347,7 +344,7 @@ residuo que podía salir **negativo** (medido en `particlefilter_vector`:
 3. **`null` es posible** en `binary`, `name` y `parent`. Comprueba antes de usar.
 4. **`sew` es siempre un array de 4 elementos** (SEW 8/16/32/64), aunque estén a cero.
    Usa el campo `sew` de cada bloque, no la posición.
-5. **No hay campo de versión** del esquema. `generator` identifica quién lo escribió.
+5. **`schema_version` (`"3.0.0"`)** indica la versión semántica del esquema y `generator` quién lo escribió.
 6. `region_count` debe ser igual a `len(regions)` **sin acumulación**; con
    `accumulate_regions` puede ser mayor (ver 1.0). Un fichero incoherente es aquel
    con `region_count` **menor** que `len(regions)`.
@@ -374,11 +371,14 @@ def total(node):                      # suma un subárbol de categorías
 for reg in d["regions"]:
     c = reg["counters"]
     g = c["global_stats"]
-    print(f'{reg["name"]}: moved={c["moved_bytes"]["total"]} B, '
-          f'vec_instr={c["instructions"]["vector"]}, '
+    vs = c["vector_summary"]
+    vec_instr = sum(s["instr"] for s in vs["sew"])
+    moved_tot = c["moved_bytes"]["scalar"] + c["moved_bytes"]["vector"]
+    print(f'{reg["name"]}: moved={moved_tot} B, '
+          f'vec_instr={vec_instr}, '
           f'avgVL={g["avg_vl_elems"]:.2f}, ocupación={g["avg_occupancy"]*100:.2f}%')
 
-    for s in c["instructions_previous_version"]["sew"]:
+    for s in vs["sew"]:
         if s["instr"]:
             print(f'  SEW{s["sew"]}: instr={s["instr"]} elems={s["elems"]} '
                   f'avg_vl={s["avg_vl"]:.2f}')
@@ -395,12 +395,12 @@ Con `jq`:
 
 ```bash
 # resumen por región
-jq -r '.regions[] | [.name, .counters.moved_bytes.total,
-                      .counters.instructions_previous_version.vector,
+jq -r '.regions[] | [.name, (.counters.moved_bytes.scalar + .counters.moved_bytes.vector),
+                      (.counters.vector_summary.sew | map(.instr) | add),
                       .counters.global_stats.avg_occupancy] | @tsv' f.json
 
 # solo los SEW usados
-jq '.regions[0].counters.instructions_previous_version.sew[] | select(.instr>0)
+jq '.regions[0].counters.vector_summary.sew[] | select(.instr>0)
     | {sew, instr, avg_vl}' f.json
 
 # comprobar que las dependencias están activas

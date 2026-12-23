@@ -46,7 +46,7 @@ El parser de RAVE (`instr_data.c`) lee los tokens del ensamblador en orden posic
 | `instr_fields[1]` | `dst_d` | Registro destino `vd` |
 | `instr_fields[2]` | `src1_d` | Primer operando fuente textual (en RISC-V es `vs2`) |
 | `instr_fields[3]` | `src2_d` | Segundo operando fuente textual (en RISC-V es `vs1` o `rs1`/`imm`) |
-| *(Interno)* | `src3_d` | Tercer operando / acumulador (`vd` previo en *fused*, o dato en *stores*) |
+| *(Interno)* | `src3_d` | Tercer operando / acumulador (`vd` previo en fused, o dato en stores) |
 
 ### Consecuencia en Narrowing y Fused:
 - **Narrowing (`vnsrl.wv vd, vs2, vs1`):**
@@ -71,23 +71,7 @@ El parser de RAVE (`instr_data.c`) lee los tokens del ensamblador en orden posic
 
 ## 4. Criterio de Productor Más Reciente ($\max(\text{pos})$)
 
-Para evitar multiplicar los contadores (*overcounting*) cuando $\text{LMUL} > 1$:
-
-### RAW (Lectura tras Escritura)
-- **Regla:** Para cada operando fuente (`src1`, `src2`, `src3`), se evalúan los registros del grupo y se selecciona el que tenga la escritura más tardía:
-  $$\text{pos}_{\text{crítica}} = \max_{i \in [0, \text{count}-1]} \left(\text{write\_reg\_deps}[\text{base} + i].\text{pos}\right)$$
-- **Conteo:** **Exactamente 1 dependencia RAW por operando fuente**.
-- **Distancia:** $\Delta_{\text{RAW}} = \text{pos}_{\text{actual}} - \text{pos}_{\text{crítica}}$.
-
-### WAW (Escritura tras Escritura)
-- **Regla:** Se busca la última escritura previa en el grupo destino `dst`:
-  $$\text{pos}_{\text{waw}} = \max_{i \in [0, \text{count}-1]} \left(\text{write\_reg\_deps}[\text{dst} + i].\text{pos}\right)$$
-- **Conteo:** **Máximo 1 dependencia WAW por instrucción**.
-
-### WAR (Escritura tras Lectura)
-- **Regla:** Se busca la última lectura previa en el grupo destino `dst`:
-  $$\text{pos}_{\text{war}} = \max_{i \in [0, \text{count}-1]} \left(\text{read\_reg\_deps}[\text{dst} + i].\text{pos}\right)$$
-- **Conteo:** **Máximo 1 dependencia WAR por instrucción**.
+Para evitar multiplicar los contadores cuando $\text{LMUL} > 1$ se evalúan los registros del grupo y se selecciona el que tenga la escritura / lectura más tardía (en función del tipo de dependencia que estemos análizando).
 
 ---
 
@@ -95,13 +79,13 @@ Para evitar multiplicar los contadores (*overcounting*) cuando $\text{LMUL} > 1$
 
 - **Al escribir (`dst`):** Se actualizan las entradas individuales de todos los registros del grupo en `write_reg_deps[dst + i]`.
 - **Al leer (`src` y máscara `v0`):** Se actualizan las entradas individuales de todos los registros del grupo en `read_reg_deps[src + i]`, y para instrucciones enmascaradas en `read_reg_deps[v0]`.
-- **Ventaja:** Si una instrucción posterior utiliza un $\text{LMUL}$ diferente o sobrescribe un solo registro del grupo, cada registro físico mantiene su propio estado de forma independiente.
+- **Ventaja:** Cada registro físico mantiene su propio estado de forma independiente.
 
 ---
 
 ## 6. Paralelismo Disponible en Ventana (`track_vector_parallelism_available`)
 
-Evalúa el número de instrucciones listas para ejecutarse en paralelo dentro de una ventana deslizante de instrucciones vectoriales consecutivas de tamaño $W \in \{2, 4, 8, 16\}$ (Figura 3.5), bajo un modelo de emisión/ejecución FIFO en orden (*in-order*):
+Evalúa el número de instrucciones listas para ejecutarse en paralelo dentro de una ventana deslizante de instrucciones vectoriales consecutivas de tamaño $W \in \{2, 4, 8, 16\}$ (Figura 3.5), bajo un modelo de emisión/ejecución en orden:
 
 - **Estructura en `state->rvv_raw_win`:** Búfer circular de hasta 16 instrucciones vectoriales recientes. Cada entrada almacena:
   - `dst_mask`: Máscara de bits (`uint32_t`) con los registros vectoriales destino escritos ($v_0 \dots v_{31}$).

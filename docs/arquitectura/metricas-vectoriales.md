@@ -47,7 +47,7 @@ En la especificación RISC-V Vector, cuando la longitud activa $\text{vl} < \tex
 En `feature/extended`, se contabiliza cuántas veces esta política tiene efecto real (es decir, cuando $\text{effective\_vl} < \text{real\_lmul} \times \text{VLEN}$):
 
 ```c
-if (effective_vl < real_lmul * RAVE_VLMAX) {
+if (effective_vl < real_lmul * RAVE_VLEN) {
     if (ta)
         state->accum_counters.ta_count++;
     else

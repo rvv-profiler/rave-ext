@@ -248,7 +248,7 @@ void vcpu_tb_trans(qemu_plugin_id_t id, struct qemu_plugin_tb *tb)
             vector_count++;
 			//Register scalar block
 			if (scalar_block_start != i){
-				qemu_plugin_register_vcpu_insn_exec_cb(qemu_plugin_tb_get_insn(tb,scalar_block_start), vcpu_scalar_block_exec, (INST_TRACE_ENABLED && prev_wrote_mask) ? QEMU_PLUGIN_CB_R_REGS : QEMU_PLUGIN_CB_NO_REGS, scalar_block_data);
+				qemu_plugin_register_vcpu_insn_exec_cb(qemu_plugin_tb_get_insn(tb,scalar_block_start), vcpu_scalar_block_exec, (INST_TRACE_ENABLED && (prev_wrote_mask || scalar_block_start == 0)) ? QEMU_PLUGIN_CB_R_REGS : QEMU_PLUGIN_CB_NO_REGS, scalar_block_data);
 			}
 			//Register vector instruction
 			instr_data * insn_struct = fill_instr_struct(insn_vaddr, insn_disas, insn_opcode, PRINT_PRV);
@@ -289,7 +289,7 @@ void vcpu_tb_trans(qemu_plugin_id_t id, struct qemu_plugin_tb *tb)
 		else if (is_rave_api(insn_opcode, insn)){
 			//Register scalar block
 			if (scalar_block_start != i){
-				qemu_plugin_register_vcpu_insn_exec_cb(qemu_plugin_tb_get_insn(tb,scalar_block_start), vcpu_scalar_block_exec, (INST_TRACE_ENABLED && prev_wrote_mask) ? QEMU_PLUGIN_CB_R_REGS : QEMU_PLUGIN_CB_NO_REGS, scalar_block_data);
+				qemu_plugin_register_vcpu_insn_exec_cb(qemu_plugin_tb_get_insn(tb,scalar_block_start), vcpu_scalar_block_exec, (INST_TRACE_ENABLED && (prev_wrote_mask || scalar_block_start == 0)) ? QEMU_PLUGIN_CB_R_REGS : QEMU_PLUGIN_CB_NO_REGS, scalar_block_data);
 			}
 			prev_wrote_mask = false;
 			if (TRACE_BB && bb_insns) {
@@ -354,7 +354,7 @@ void vcpu_tb_trans(qemu_plugin_id_t id, struct qemu_plugin_tb *tb)
     } 
 
 	if (scalar_block_start != n){ //Unfinished scalar block
-		qemu_plugin_register_vcpu_insn_exec_cb(qemu_plugin_tb_get_insn(tb,scalar_block_start), vcpu_scalar_block_exec, (INST_TRACE_ENABLED && prev_wrote_mask) ? QEMU_PLUGIN_CB_R_REGS : QEMU_PLUGIN_CB_NO_REGS, scalar_block_data);
+		qemu_plugin_register_vcpu_insn_exec_cb(qemu_plugin_tb_get_insn(tb,scalar_block_start), vcpu_scalar_block_exec, (INST_TRACE_ENABLED && (prev_wrote_mask || scalar_block_start == 0)) ? QEMU_PLUGIN_CB_R_REGS : QEMU_PLUGIN_CB_NO_REGS, scalar_block_data);
 	}
 #ifdef TIMEDEBUG
 	uint64_t time2 = getmicros();
